@@ -145,7 +145,10 @@ const useStyles = makeStyles((colors) => ({
   flex: { flex: 1 },
   section: { gap: 8 },
   card: { gap: 4, paddingHorizontal: 14, paddingVertical: 6, borderRadius: radius.md, backgroundColor: colors.surface },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52 },
+  // 선택지가 한 줄에 다 안 들어가면 이름 아래로 내려갑니다.
+  // 영어는 선택지(Follow device 등)가 길어 이름이 세 줄로 쪼개졌습니다 (12-04 A32 리포트 E-07)
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 8, minHeight: 52, paddingVertical: 6 },
   stacked: { gap: 8, paddingVertical: 10 },
-  label: { flexGrow: 1, flexShrink: 1 },
+  // 이름은 줄지 않습니다 (단어 중간에서 끊기지 않게). 한 줄보다 길 때만 그 안에서 줄바꿈
+  label: { flexGrow: 1, flexShrink: 0, maxWidth: '100%' },
 }));

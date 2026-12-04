@@ -22,10 +22,10 @@ export default function TermsScreen() {
 
   // TODO(9단계): 확정된 약관 URL/본문으로 교체
   const terms: TermItem[] = [
-    { key: 'service', label: t('onboarding.termService'), required: true, body: '서비스 이용약관 (확정 전)' },
-    { key: 'location', label: t('onboarding.termLocation'), required: true, body: '위치기반서비스 이용약관 (확정 전)' },
-    { key: 'privacy', label: t('onboarding.termPrivacy'), required: true, body: '개인정보 수집 및 이용 동의 (확정 전)' },
-    { key: 'marketing', label: t('onboarding.termMarketing'), required: false, body: '마케팅 정보 수신 동의 (선택)' },
+    { key: 'service', label: t('onboarding.termService'), required: true, body: t('onboarding.termServiceBody') },
+    { key: 'location', label: t('onboarding.termLocation'), required: true, body: t('onboarding.termLocationBody') },
+    { key: 'privacy', label: t('onboarding.termPrivacy'), required: true, body: t('onboarding.termPrivacyBody') },
+    { key: 'marketing', label: t('onboarding.termMarketing'), required: false, body: t('onboarding.termMarketingBody') },
   ];
   const canNext = requiredAgreed(terms, agreed);
 

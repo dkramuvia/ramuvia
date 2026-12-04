@@ -61,7 +61,12 @@ function FriendsList() {
   const { t } = useTranslation();
   const { data: friends = [], isLoading, isError, refetch } = useFriends();
   const directRoom = useDirectRoom();
-  const activeCount = friends.filter((f) => f.isOnline).length;
+  /**
+   * 12-04 이동수신 보고서 문제 5: "N명의 친구 활동 중" 은 서버가 5분 안에 위치가 온 친구만 세어(ONLINE_WINDOW_MS),
+   * 위치 공유가 켜져 있어도 폰이 조용하면 금방 0명이 됐습니다. 활동 여부 대신 나에게 위치를 공유하는 친구 수를 셉니다
+   * (서버 기준은 그대로 — 초록 점·오래된 위치 표시는 isOnline 을 계속 씁니다)
+   */
+  const sharingCount = friends.filter((f) => !!f.location && f.theirShareLevel !== 'hidden').length;
 
   if (isLoading || isError) return <QueryState loading={isLoading} error={isError} onRetry={() => void refetch()} />;
 
@@ -72,14 +77,15 @@ function FriendsList() {
       contentContainerStyle={styles.list}
       ListHeaderComponent={
         <AppText variant="label1" color={colors.textMuted} style={styles.caption}>
-          {t('people.activeCount', { count: activeCount })}
+          {t('people.sharingCount', { count: sharingCount })}
         </AppText>
       }
       // 10-30 대표님 확정 (리포트 81): 친구를 누르면 지도에서 그 친구 위치. 공유 설정은 톱니, 말풍선은 1:1 대화
       renderItem={({ item }) => (
         <FriendRow
           friend={item}
-          onPress={() => router.navigate({ pathname: '/map', params: { focus: item.id } })}
+          // at: 같은 친구를 다시 눌러도 지도가 다시 그 친구로 가게 (12-04 이동수신 보고서 문제 4)
+          onPress={() => router.navigate({ pathname: '/map', params: { focus: item.id, at: String(Date.now()) } })}
           action={
             <View style={styles.rowActions}>
               <Pressable

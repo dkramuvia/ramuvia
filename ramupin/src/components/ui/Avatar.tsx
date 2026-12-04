@@ -37,7 +37,8 @@ export function Avatar({ name, imageUrl, size = 40, online, onImageSettled }: Av
   const badge = Math.round(size / 4);
   const source = avatarSource(imageUrl);
   return (
-    <View style={{ width: size, height: size }}>
+    // 화면 읽기가 그림 이름('avatar:boy-02')을 읽었습니다. 사람 이름으로 한 번만 읽게 묶습니다 (12-04 A32 리포트 12)
+    <View style={{ width: size, height: size }} accessible accessibilityRole="image" accessibilityLabel={name}>
       <View style={[styles.circle, { width: size, height: size, borderRadius: size / 2 }]}>
         {source ? (
           <Image

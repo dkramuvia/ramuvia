@@ -1,6 +1,7 @@
 import Storage from 'expo-sqlite/kv-store';
 import { Linking, Platform } from 'react-native';
 
+import i18n from '@/i18n';
 import type { SosContact } from '@/types/models';
 
 /**
@@ -37,11 +38,13 @@ async function loadSnapshot(): Promise<{ name: string; phone: string }[]> {
 export async function openOfflineSosSms(nickname: string, coords: { latitude: number; longitude: number } | null): Promise<boolean> {
   const contacts = await loadSnapshot();
   if (contacts.length === 0) return false;
-  const lines = [`[라무핀 SOS] ${nickname}님이 긴급 도움을 요청했어요.`];
+  const lines = [i18n.t('sos.offlineSmsTitle', { name: nickname })];
   lines.push(
     coords
-      ? `위치: https://www.google.com/maps/search/?api=1&query=${coords.latitude.toFixed(6)},${coords.longitude.toFixed(6)}`
-      : '위치를 확인하지 못했어요. 전화로 확인해 주세요.',
+      ? i18n.t('sos.offlineSmsLocation', {
+          url: `https://www.google.com/maps/search/?api=1&query=${coords.latitude.toFixed(6)},${coords.longitude.toFixed(6)}`,
+        })
+      : i18n.t('sos.offlineSmsNoLocation'),
   );
   const to = contacts.map((c) => c.phone).join(Platform.OS === 'ios' ? ',' : ';');
   // iOS 는 &body, Android 는 ?body 를 읽습니다

@@ -83,6 +83,7 @@ export function TrackedMarker({
         anchor={item.anchor ?? { x: 0.5, y: 0.5 }}
         onPress={item.onPress}
         zIndex={item.zIndex}
+        accessibilityLabel={item.accessibilityLabel}
         image={item.iconImage}
       />
     );
@@ -95,6 +96,7 @@ export function TrackedMarker({
       anchor={anchor}
       onPress={item.onPress}
       zIndex={item.zIndex}
+      accessibilityLabel={item.accessibilityLabel}
       tracksViewChanges={tracks}
     >
       <MarkerReadyProvider onReady={onContentReady}>

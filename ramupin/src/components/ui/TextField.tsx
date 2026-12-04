@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react';
+import { useTranslation } from 'react-i18next';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import { AppText } from './AppText';
@@ -20,6 +21,7 @@ interface TextFieldProps extends TextInputProps {
 export function TextField({ label, helperText, errorText, showCount, right, maxLength, value = '', style, ...rest }: TextFieldProps) {
   const styles = useStyles();
   const colors = useColors();
+  const { t } = useTranslation();
   const hasError = !!errorText;
   return (
     <View style={styles.container}>
@@ -48,7 +50,8 @@ export function TextField({ label, helperText, errorText, showCount, right, maxL
               <AppText variant="caption" color={colors.primary}>
                 {value.length}
               </AppText>
-              /{maxLength}자
+              {/* '자' 가 영어 화면에도 남았습니다 (12-04 A32 리포트 E-08) */}
+              {t('common.charCountMax', { max: maxLength })}
             </AppText>
           ) : null}
         </View>

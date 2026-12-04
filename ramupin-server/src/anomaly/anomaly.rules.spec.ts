@@ -111,6 +111,11 @@ describe('detect - 신호 두절 트랙 (I·J)', () => {
     expect(found).toEqual([{ track: 'no_signal', stage: '30m' }]);
   });
 
+  it('1시간·3시간이 지나면 단계가 올라가 다시 알린다 (12-04 보고서 문제 2)', () => {
+    expect(detect({ ...base, lastMeasuredAt: minutesAgo(70), lastBattery: 70 }, NOW)).toEqual([{ track: 'no_signal', stage: '1h' }]);
+    expect(detect({ ...base, lastMeasuredAt: minutesAgo(200), lastBattery: 70 }, NOW)).toEqual([{ track: 'no_signal', stage: '3h' }]);
+  });
+
   it('마지막 배터리가 20% 미만이면 배터리 트랙으로 보낸다 (09-17 확정)', () => {
     const found = detect({ ...base, lastMeasuredAt: minutesAgo(4 * 60), lastBattery: 15 }, NOW);
     expect(found).toEqual([{ track: 'battery', stage: '3h' }]);

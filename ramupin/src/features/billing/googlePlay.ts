@@ -12,6 +12,8 @@ import {
   type SubscriptionOffer,
 } from 'expo-iap';
 
+import i18n from '@/i18n';
+
 /**
  * 구글 플레이 정기 결제.
  * 상품은 등급마다 하나(ramupin_platinum · ramupin_trinity), 그 안에 기본 요금제 monthly · yearly,
@@ -47,7 +49,7 @@ async function pickOffer(productId: string, basePlanId: string, trial: boolean):
   const isTrial = (o: SubscriptionOffer) => o.paymentMode === 'free-trial' || Boolean(o.pricingPhasesAndroid?.pricingPhaseList?.some((p) => p.priceAmountMicros === '0'));
   // 체험을 이미 쓴 계정에는 구글이 체험 혜택을 주지 않습니다 → 기본 요금제로
   const offer = (trial ? offers.find(isTrial) : undefined) ?? offers.find((o) => !isTrial(o)) ?? offers[0];
-  if (!offer) throw new Error('스토어에서 상품을 찾지 못했어요. 잠시 후 다시 시도해 주세요.');
+  if (!offer) throw new Error(i18n.t('billing.productNotFound'));
   return offer;
 }
 

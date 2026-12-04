@@ -70,6 +70,8 @@ export default function GeofenceEditScreen() {
   const [kind, setKind] = useState<GeofenceKind>(existing?.kind ?? 'home');
   const [query, setQuery] = useState('');
   const [added, setAdded] = useState<{ name: string; address: string } | null>(null);
+  // 저장 팝업 문구: 고칠 때는 "추가됨" 이 아니라 "수정됨" (12-04 A32 리포트 E-02)
+  const savedKey = existing ? 'updated' : 'added';
   // 새 장소는 알림을 켤 자리가 남아 있으면 켠 채로 시작합니다
   const [alertOn, setAlertOn] = useState(existing ? existing.enabled : canAlert);
   // 목록이 늦게 와서 자리가 없다는 것을 나중에 알면 끕니다 (새 장소만)
@@ -106,14 +108,29 @@ export default function GeofenceEditScreen() {
     setTimeout(() => mapRef.current?.moveTo(target, 0.004), 300);
   }, [existing]);
 
+  /**
+   * 고칠 때 사용자가 지도를 끌거나 검색하기 전에는 저장된 자리·주소를 그대로 둡니다.
+   * 카메라가 자리 잡으며 생기는 작은 움직임도 중심으로 받아 주소를 다시 찾아, 이름만 바꿔 저장해도
+   * 주소와 좌표가 저장할 때마다 바뀌었습니다 (12-04 A32 리포트 E-02)
+   */
+  const moved = useRef(false);
+  const onCenterChange = (next: LatLng) => {
+    if (existing && !moved.current) return;
+    setCenter(next);
+  };
+
   useEffect(() => {
     if (!center) return;
+    if (existing && !moved.current && existing.address) {
+      setAddress(existing.address);
+      return;
+    }
     let cancelled = false;
     describePlace(center).then((p) => !cancelled && setAddress(p.address));
     return () => {
       cancelled = true;
     };
-  }, [center]);
+  }, [center, existing]);
 
   const onSearch = async () => {
     Keyboard.dismiss();
@@ -122,6 +139,7 @@ export default function GeofenceEditScreen() {
       showToast(t('placePicker.notFound'));
       return;
     }
+    moved.current = true;
     mapRef.current?.moveTo(found, 0.004);
     setCenter(found);
   };
@@ -161,7 +179,7 @@ export default function GeofenceEditScreen() {
     const next = draft();
     if (!next) return;
     warnOverlap();
-    save.mutate(next, { onSuccess: () => setAdded({ name: next.name, address }) });
+    save.mutate(next, { onSuccess: () => setAdded({ name: next.name, address: next.address }) });
   };
 
   const onNext = () => {
@@ -178,7 +196,10 @@ export default function GeofenceEditScreen() {
         ref={mapRef}
         initialCenter={existing?.center ?? picked ?? location ?? FALLBACK_CENTER}
         initialDelta={0.004}
-        onCenterChange={setCenter}
+        onCenterChange={onCenterChange}
+        onUserGesture={() => {
+          moved.current = true;
+        }}
         padding={{ top: 0, right: 0, bottom: SHEET_SPACE, left: 0 }}
         // 반경을 지도에 바로 보여 줍니다 (4.16 안심존 원형 범위)
         circles={center ? [{ id: 'draft', center, radiusM, fillColor: 'rgba(124,109,103,0.18)', strokeColor: 'rgba(124,109,103,0.6)' }] : []}
@@ -280,8 +301,8 @@ export default function GeofenceEditScreen() {
 
       <Popup
         visible={!!added}
-        title={t('geofence.addedTitle', { name: added?.name })}
-        message={t('geofence.addedMessage', { name: added?.name, address: added?.address })}
+        title={t(`geofence.${savedKey}Title`, { name: added?.name })}
+        message={t(`geofence.${savedKey}Message`, { name: added?.name, address: added?.address })}
         confirmLabel={t('common.confirm')}
         onConfirm={() => {
           setAdded(null);

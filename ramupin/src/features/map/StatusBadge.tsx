@@ -6,6 +6,7 @@ import { AppText } from '@/components/ui';
 import { badgeSprite, spriteSizeDp, useBadgeSlotMode, useSpriteFrame } from './spriteClock';
 import type { SpriteSheet } from './spriteTypes';
 import type { MovementKind } from './statusText';
+import { STALE_LOCATION_COLOR } from '@/features/friends/staleLocation';
 import { makeStyles, useColors } from '@/theme';
 
 /**
@@ -43,21 +44,23 @@ interface StatusBadgeProps {
   tone?: 'light' | 'dark';
   /** 사람 id. 걷기 운동화를 사람마다 다르게 고를 때 씁니다 (badgeSprite) */
   who?: string;
+  /** 위치가 오래된 친구. 글자·테두리를 경고색으로 (12-04 이동수신 보고서 문제 6) */
+  warning?: boolean;
 }
 
 /** 배터리가 이 아래면 빨갛게 (친구 화면의 배터리 경고와 같은 기준) */
 const BATTERY_LOW = 15;
 
-export function StatusBadge({ text, kind, battery, tone = 'dark', who }: StatusBadgeProps) {
+export function StatusBadge({ text, kind, battery, tone = 'dark', who, warning }: StatusBadgeProps) {
   const styles = useStyles();
   const colors = useColors();
   const light = tone === 'light';
-  const fg = light ? BADGE_TEXT : BADGE_TEXT_ON_DARK;
+  const fg = warning ? STALE_LOCATION_COLOR : light ? BADGE_TEXT : BADGE_TEXT_ON_DARK;
   const slot = useBadgeSlotMode();
   const sprite = slot === 'icon' ? null : badgeSprite(kind, who);
 
   return (
-    <View style={[styles.badge, light ? styles.light : styles.dark]}>
+    <View style={[styles.badge, light ? styles.light : styles.dark, warning && styles.warning]}>
       {sprite ? (
         // 구운 지도에서는 칸만 비워 둡니다. 지도가 이 자리에 그림 마커를 겹칩니다 (SpriteMarker)
         slot === 'blank' ? <View style={spriteSizeDp(sprite)} /> : <LiveSprite sheet={sprite} />
@@ -128,4 +131,5 @@ const useStyles = makeStyles((colors) => ({
   light: { height: BADGE_GEOMETRY.height, paddingHorizontal: BADGE_GEOMETRY.paddingX, backgroundColor: colors.white },
   text: { fontSize: 11, lineHeight: 16, includeFontPadding: false },
   dark: { height: BADGE_GEOMETRY.height, paddingHorizontal: BADGE_GEOMETRY.paddingX, backgroundColor: BADGE_DARK },
+  warning: { borderColor: STALE_LOCATION_COLOR },
 }));

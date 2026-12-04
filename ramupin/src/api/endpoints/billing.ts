@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { apiClient, mockResponse } from '../client';
 import { mockMe } from '../mock/data';
 import { env } from '@/config/env';
+import i18n from '@/i18n';
 import { buySubscription, syncPendingPurchases, type PaidPlan } from '@/features/billing/googlePlay';
 import type { PlanId } from '@/types/models';
 
@@ -40,7 +41,7 @@ export const billingApi = {
       mockMe.plan = target.kind === 'plan' ? target.planId : 'platinum';
       return mockResponse({ planId: mockMe.plan }, 800);
     }
-    if (Platform.OS !== 'android') throw new Error('아이폰 결제는 준비 중이에요.');
+    if (Platform.OS !== 'android') throw new Error(i18n.t('billing.iosNotReady'));
     const plan = (target.kind === 'plan' ? target.planId : 'platinum') as PaidPlan;
     const summary = await buySubscription(plan, target.yearly, { trial: target.kind === 'freeTrial', accountId, verify });
     return { planId: summary.plan };

@@ -13,6 +13,7 @@ import { describePlace } from '@/features/location/address';
 import { useUploadDraftStore } from '@/stores/uploadDraftStore';
 import { layout, makeStyles, useColors } from '@/theme';
 import type { LatLng, MediaAsset } from '@/types/models';
+import { takePhotoWithCamera } from '@/utils/camera';
 import { showToast } from '@/utils/toast';
 
 // TODO(정책): 한 번에 올릴 수 있는 개수·동영상 길이는 등급별 정책값 (WBS 5.6)
@@ -154,11 +155,10 @@ export default function GalleryUploadScreen() {
   };
 
   const takePhoto = async () => {
-    const { granted } = await ImagePicker.requestCameraPermissionsAsync();
-    if (!granted) return;
-    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
-    if (result.canceled) return;
-    const shot = result.assets.map(fromPicker);
+    // 권한 거절·열기 실패를 조용히 넘기던 것 — 공용 함수가 이유를 안내합니다 (12-04 A32 리포트 E-04)
+    const assets = await takePhotoWithCamera();
+    if (!assets) return;
+    const shot = assets.map(fromPicker);
     setTiles((prev) => [...shot, ...prev]);
     setSelected((s) => (multi ? [...s, ...shot].slice(0, SELECTION_LIMIT) : shot));
     setPreview(shot[0] ?? null);
@@ -249,13 +249,15 @@ export default function GalleryUploadScreen() {
       </View>
 
       <View style={styles.bar}>
-        <AppText variant="body1Bold" style={styles.flex}>
+        {/* '최근' 은 줄지 않게 두고 앨범 버튼이 줄어듭니다. 영어에서 'Rece/nt' 로 끊겼습니다 (12-04 A32 리포트 E-07) */}
+        <AppText variant="body1Bold" style={styles.recent}>
           {t('gallery.recent')}
         </AppText>
+        <View style={styles.flex} />
         {canRead !== false ? (
           <Pressable accessibilityRole="button" onPress={pickFromLibrary} hitSlop={8} style={styles.albumButton}>
             <Ionicons name="albums-outline" size={18} color={colors.primary} />
-            <AppText variant="body1Bold" color={colors.primary}>
+            <AppText variant="body1Bold" color={colors.primary} numberOfLines={1} style={styles.albumLabel}>
               {t('gallery.fromAlbum')}
             </AppText>
           </Pressable>
@@ -336,7 +338,9 @@ export default function GalleryUploadScreen() {
 const useStyles = makeStyles((colors) => ({
   container: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
-  albumButton: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  recent: { flexShrink: 0 },
+  albumButton: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
+  albumLabel: { flexShrink: 1 },
   preview: { backgroundColor: colors.surfaceStrong, alignItems: 'center', justifyContent: 'center' },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: layout.screenPadding, paddingVertical: 14 },
   gridRow: { gap: 2, marginBottom: 2 },

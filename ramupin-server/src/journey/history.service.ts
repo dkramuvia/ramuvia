@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
+import { scheduledHistoryId } from '../scheduled/scheduled-message.service.js';
 
 /**
  * 알림 내역 — 서버가 가진 부분 (WBS 9.7).
@@ -35,13 +36,14 @@ export class HistoryService {
   constructor(@Inject(MAIN_DB) private readonly db: MainDb) {}
 
   async list(viewerId: string, category?: HistoryCategory): Promise<HistoryEvent[]> {
-    const [sos, sosSent, zones, anomalies] = await Promise.all([
+    const [sos, sosSent, zones, anomalies, scheduled] = await Promise.all([
       category === 'place' ? [] : this.sosReceived(viewerId),
       category === 'place' ? [] : this.sosSent(viewerId),
       category === 'safety' ? [] : this.zoneEvents(viewerId),
       category === 'place' ? [] : this.anomalies(viewerId),
+      category === 'safety' ? [] : this.scheduledReceived(viewerId),
     ]);
-    return [...sos, ...sosSent, ...zones, ...anomalies].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, LIMIT);
+    return [...sos, ...sosSent, ...zones, ...anomalies, ...scheduled].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, LIMIT);
   }
 
   /** 내가 받은 SOS */
@@ -111,6 +113,36 @@ export class HistoryService {
       message: r.kind === 'enter' ? `${r.nickname}님이 ${r.name}에 도착했어요` : `${r.nickname}님이 ${r.name}에서 나갔어요`,
       createdAt: r.occurred_at.toISOString(),
     }));
+  }
+
+  /**
+   * 내가 받은 예약 메시지 (12-04 A32 리포트 E-03).
+   * 받는 사람에게는 기기 보관함 말고는 남는 곳이 없어, 앱이 알림을 잡지 못하면(꺼진 앱에서 알림을 누름 등)
+   * 알림은 왔는데 앱에서는 보이지 않았습니다. id 는 푸시 data.id 와 같아 기기 보관함과 한 줄로 합쳐집니다.
+   * 매일 반복은 마지막으로 보낸 한 번만 압니다. 못 보낸 것(failed_reason)은 받지 않았으니 뺍니다
+   */
+  private async scheduledReceived(viewerId: string): Promise<HistoryEvent[]> {
+    const rows = await this.db
+      .selectFrom('member.scheduled_messages')
+      .select(['id', 'title', 'body', 'sent_at', 'last_sent_at'])
+      .where('target_id', '=', viewerId)
+      .where('failed_reason', 'is', null)
+      .where((eb) => eb.or([eb('sent_at', 'is not', null), eb('last_sent_at', 'is not', null)]))
+      .orderBy('updated_at', 'desc')
+      .limit(LIMIT)
+      .execute();
+    return rows.map((r) => {
+      // 위 where 가 둘 중 하나는 있는 것만 고릅니다
+      const at = (r.sent_at ?? r.last_sent_at)!;
+      return {
+        id: scheduledHistoryId(r.id, at),
+        type: 'notice',
+        category: 'place' as const,
+        // 앱 usePush saveToInbox 와 같은 모양 (제목 · 내용)
+        message: r.body.includes(r.title) ? r.body : `${r.title} · ${r.body}`,
+        createdAt: at.toISOString(),
+      };
+    });
   }
 
   /**

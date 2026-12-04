@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
@@ -67,6 +68,7 @@ const panoramaHtml = (clientId: string, { latitude, longitude }: LatLng) => `<!d
 
 export function StreetViewWeb({ coordinate, onStatusChange }: { coordinate: LatLng; onStatusChange?: (status: Status) => void }) {
   const styles = useStyles();
+  const { t } = useTranslation();
   const [status, setStatus] = useState<Status>('loading');
   const clientId = env.map.naverClientId;
   const html = useMemo(() => panoramaHtml(clientId, coordinate), [clientId, coordinate]);
@@ -84,7 +86,7 @@ export function StreetViewWeb({ coordinate, onStatusChange }: { coordinate: LatL
     onStatusChange?.(next);
   };
 
-  if (!clientId) return <Notice text="네이버 지도 키가 설정되어 있지 않습니다" />;
+  if (!clientId) return <Notice text={t('streetView.noKey')} />;
 
   return (
     <View style={styles.container}>
@@ -107,9 +109,9 @@ export function StreetViewWeb({ coordinate, onStatusChange }: { coordinate: LatL
         onError={() => update('error')}
         style={styles.web}
       />
-      {status === 'loading' ? <Notice text="로드뷰를 불러오는 중…" /> : null}
-      {status === 'no-coverage' ? <Notice text="이 위치에는 로드뷰가 없습니다" /> : null}
-      {status === 'error' ? <Notice text="로드뷰를 불러오지 못했습니다" /> : null}
+      {status === 'loading' ? <Notice text={t('streetView.loading')} /> : null}
+      {status === 'no-coverage' ? <Notice text={t('streetView.noCoverage')} /> : null}
+      {status === 'error' ? <Notice text={t('streetView.loadFailed')} /> : null}
     </View>
   );
 }

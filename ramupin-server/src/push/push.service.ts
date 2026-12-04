@@ -229,7 +229,8 @@ export class PushService implements OnModuleInit {
           title: text.title,
           body: text.body,
           channelId: ANDROID_CHANNEL[message.channel].id,
-          pushId: randomUUID(),
+          // 부르는 쪽이 정한 id 가 있으면 그것으로 (앱 알림 보관함 id 가 됩니다. 예약 메시지 12-04 E-03)
+          pushId: message.data?.id ?? randomUUID(),
         },
         // 높은 우선순위여야 절전(Doze) 중에도 앱을 깨울 수 있습니다
         android: { priority: 'high' },

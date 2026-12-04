@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui';
@@ -19,8 +20,9 @@ interface BillingToggleProps {
  */
 const SELECTED_TEXT = '#0C0D0E';
 
-export function BillingToggle({ yearly, onChange, dark, labels = ['매달', '연간'] }: BillingToggleProps) {
+export function BillingToggle({ yearly, onChange, dark, labels }: BillingToggleProps) {
   const styles = useStyles();
+  const { t } = useTranslation();
   const colors = useColors();
   return (
     <View style={[styles.track, dark ? styles.trackDark : styles.trackLight]} accessibilityRole="radiogroup">
@@ -35,10 +37,10 @@ export function BillingToggle({ yearly, onChange, dark, labels = ['매달', '연
             style={[styles.item, selected && styles.itemSelected]}
           >
             <AppText variant={selected ? 'body1Bold' : 'body1'} color={selected ? SELECTED_TEXT : dark ? '#BDBDBD' : colors.textTertiary}>
-              {labels[isYearly ? 1 : 0]}
+              {labels ? labels[isYearly ? 1 : 0] : t(isYearly ? 'plans.toggleYearly' : 'plans.toggleMonthly')}
               {isYearly ? (
                 <AppText variant="caption" color={selected ? SELECTED_TEXT : dark ? '#BDBDBD' : colors.textTertiary}>
-                  {`  -${Math.round(YEARLY_DISCOUNT * 100)}% 할인`}
+                  {`  ${t('plans.discount', { percent: Math.round(YEARLY_DISCOUNT * 100) })}`}
                 </AppText>
               ) : null}
             </AppText>

@@ -45,11 +45,12 @@ export function personPin({
   active?: boolean;
   /** 이름 핀 바탕. 라이트 모드면 흰색, 다크 모드면 검정 (배지와 같은 규칙, 대표님 10-12) */
   tone?: 'light' | 'dark';
-}): Pick<MapMarkerItem, 'iconImage' | 'children' | 'anchor' | 'trackKey'> {
+}): Pick<MapMarkerItem, 'iconImage' | 'children' | 'anchor' | 'trackKey' | 'accessibilityLabel'> {
   const 캐릭터 = markerAvatarSource(avatarUrl ?? undefined, !!active) ?? photoPin(avatarUrl, !!active);
   return {
     iconImage: 캐릭터,
     anchor: PIN_ANCHOR,
+    accessibilityLabel: name,
     trackKey: `${avatarUrl ?? ''}|${name}|${active ? 'active' : ''}|${tone}`,
     // 사진 핀(인터넷 그림)은 내려받기 전까지 이름 핀으로 보여 줍니다 (usePinImageReady)
     children: typeof 캐릭터 === 'number' ? null : <NamePin name={name} active={active} tone={tone} />,

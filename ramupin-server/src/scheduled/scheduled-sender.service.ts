@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger, type OnApplicationShutdown, type OnModuleIn
 
 import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
 import { PushService } from '../push/push.service.js';
-import { nextOccurrence } from './scheduled-message.service.js';
+import { nextOccurrence, scheduledHistoryId } from './scheduled-message.service.js';
 
 /**
  * 예약 메시지 발송기 (WBS 8.2).
@@ -134,7 +134,9 @@ export class ScheduledSenderService implements OnModuleInit, OnApplicationShutdo
           // 받는 사람 화면은 알림 보관함입니다. 예약 메시지 목록은 보낸 사람(보호자)의 것입니다
           route: '/settings/history',
           // 받는 폰이 소리로 읽어 줄지 판단합니다 (푸시 data 는 문자열만 담깁니다)
-          data: { kind: 'scheduledMessage', tts: row.tts ? '1' : '0' },
+          // id: 받는 폰 알림 보관함과 서버 알림 내역(history.service scheduledReceived)이 같은 것으로 합쳐지게.
+          // 예전에는 id 가 없어 받는 폰이 알림을 잡지 못하면(꺼진 앱에서 누름 등) 어디에도 남지 않았습니다 (12-04 A32 리포트 E-03)
+          data: { kind: 'scheduledMessage', tts: row.tts ? '1' : '0', id: scheduledHistoryId(row.id, now) },
           // 소리로 읽기면 안드로이드는 앱이 꺼져 있어도 깨어나 바로 읽게 데이터로만 보냅니다 (대표님 11-12)
           androidDataOnly: row.tts,
         })

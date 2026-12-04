@@ -44,6 +44,9 @@ export function ChipTabs<T extends string>({ options, value, onChange, tone = 'b
           >
             <AppText
               variant={tone === 'blue' ? 'body2Bold' : 'label2'}
+              // 영어 칩('Emergency/Safety' 등)이 둘째 줄에서 잘렸습니다. 두 줄까지 보이고 칩 높이가 따라 늘어납니다 (12-04 A32 리포트 E-07)
+              align="center"
+              numberOfLines={tone === 'blue' ? 2 : 1}
               color={
                 tone === 'blue'
                   ? selected
@@ -66,7 +69,7 @@ export function ChipTabs<T extends string>({ options, value, onChange, tone = 'b
 const useStyles = makeStyles((colors) => ({
   row: { flexDirection: 'row', gap: 10 },
   chip: { alignItems: 'center', justifyContent: 'center', borderRadius: radius.full },
-  chipBlue: { flex: 1, height: 36, backgroundColor: colors.surfaceStrong },
+  chipBlue: { flex: 1, minHeight: 36, paddingHorizontal: 6, paddingVertical: 4, backgroundColor: colors.surfaceStrong },
   chipDark: { height: 30, paddingHorizontal: 14 },
 }));
 

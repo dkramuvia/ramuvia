@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -26,7 +27,16 @@ export function useResolveSosConfirm() {
         showToast(t('sos.resolvedDone'));
         onDone?.();
       },
-      onError: () => showToast(t('sos.resolveFailed')),
+      onError: (error) => {
+        // 404 = 서버에서는 이미 끝난 SOS (다른 화면·기기에서 종료). 목록을 다시 받아 띠가 사라지므로 실패로 알리지 않습니다
+        // (12-04 이동수신 보고서 문제 2)
+        if (isAxiosError(error) && error.response?.status === 404) {
+          showToast(t('sos.alreadyEnded'));
+          onDone?.();
+          return;
+        }
+        showToast(t('sos.resolveFailed'));
+      },
     });
   };
 

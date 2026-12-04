@@ -117,6 +117,13 @@ export default function LocationSettingsScreen() {
           label={t('locationSettings.sendNow')}
           variant="soft"
           onPress={async () => {
+            // 대기열이 비었으면 "전송했습니다" 가 아니라 보낼 것이 없다고 (12-04 A32 리포트 O-01)
+            const before = await outboxStats();
+            if (before.count === 0) {
+              setStats(before);
+              showToast(t('locationSettings.nothingToSend'));
+              return;
+            }
             await flushLocationOutbox();
             await refresh();
             showToast(t('locationSettings.sent'));

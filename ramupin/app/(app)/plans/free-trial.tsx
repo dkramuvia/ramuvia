@@ -11,6 +11,7 @@ import { billingApi } from '@/api/endpoints/billing';
 import { PurchaseCancelled } from '@/features/billing/googlePlay';
 import { AppText } from '@/components/ui';
 import { BillingToggle } from '@/features/plans/BillingToggle';
+import { PLAN_NAMES } from '@/features/policy/policies';
 import { useAuthStore } from '@/stores/authStore';
 import { makeStyles, useColors } from '@/theme';
 import { showToast } from '@/utils/toast';
@@ -39,7 +40,7 @@ export default function FreeTrialScreen() {
     try {
       const result = await billingApi.purchase({ kind: 'freeTrial', yearly }, useAuthStore.getState().user?.id);
       if (result.planId) updateUser({ plan: result.planId });
-      showToast(t('plans.done', { name: '플래티넘' }));
+      showToast(t('plans.done', { name: PLAN_NAMES.platinum }));
       router.back();
     } catch (e) {
       // 결제창을 닫은 것은 오류가 아닙니다

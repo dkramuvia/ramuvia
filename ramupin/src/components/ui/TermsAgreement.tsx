@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from './AppText';
@@ -24,6 +25,7 @@ interface TermsAgreementProps {
 export function TermsAgreement({ title, items, checked, onChange }: TermsAgreementProps) {
   const styles = useStyles();
   const colors = useColors();
+  const { t } = useTranslation();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const allChecked = items.every((i) => checked.includes(i.key));
 
@@ -39,7 +41,7 @@ export function TermsAgreement({ title, items, checked, onChange }: TermsAgreeme
         style={[styles.all, allChecked && styles.allChecked]}
       >
         <Ionicons name={allChecked ? 'checkmark-circle' : 'checkmark-circle-outline'} size={26} color={allChecked ? colors.primary : colors.textMuted} />
-        <AppText variant="body1Bold">약관 전체 동의</AppText>
+        <AppText variant="body1Bold">{t('terms.agreeAll')}</AppText>
       </Pressable>
       {items.map((item) => {
         const on = checked.includes(item.key);
@@ -49,7 +51,7 @@ export function TermsAgreement({ title, items, checked, onChange }: TermsAgreeme
               <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: on }} onPress={() => toggle(item.key)} style={styles.rowLeft} hitSlop={6}>
                 <Ionicons name="checkmark" size={20} color={on ? colors.primary : colors.textMuted} />
                 <AppText variant="body2">
-                  <AppText variant="body2Bold">{item.required ? '[필수] ' : '[선택] '}</AppText>
+                  <AppText variant="body2Bold">{`${t(item.required ? 'terms.required' : 'terms.optional')} `}</AppText>
                   {item.label}
                 </AppText>
               </Pressable>

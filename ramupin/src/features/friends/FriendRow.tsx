@@ -5,6 +5,7 @@ import { AppText, Avatar, BatteryBadge, Card, CheckCircle, ShareLevelIcon } from
 import { useColors } from '@/theme';
 import type { LocationShareLevel } from '@/types/models';
 import { formatRelativeTime } from '@/utils/time';
+import { STALE_LOCATION_COLOR, isLocationOutdated, outdatedLabel } from './staleLocation';
 
 export interface PersonSummary {
   id: string;
@@ -39,6 +40,8 @@ export function FriendRow({ friend, onPress, tag, selected, checkColor, action }
   const selectable = selected !== undefined;
   // 5분 넘게 소식이 없는 친구는 배터리가 지금 값이 아닙니다. 마지막으로 받은 때를 보여 주고 흐리게 (대표 리포트 80)
   const stale = !selectable && friend.isOnline === false && !!friend.location?.updatedAt;
+  // 30분 넘게 지난 위치는 주황 '위치 오래됨' 으로 (12-04 이동수신 보고서 문제 6)
+  const outdated = stale && isLocationOutdated(friend.location?.updatedAt);
   return (
     <Card onPress={onPress} style={[styles.card, selectable && styles.cardSelectable]}>
       <View style={styles.left}>
@@ -48,8 +51,8 @@ export function FriendRow({ friend, onPress, tag, selected, checkColor, action }
             {friend.nickname}
           </AppText>
           {stale ? (
-            <AppText variant="caption" color={colors.textTertiary} numberOfLines={1}>
-              {formatRelativeTime(friend.location!.updatedAt)}
+            <AppText variant="caption" color={outdated ? STALE_LOCATION_COLOR : colors.textTertiary} numberOfLines={1}>
+              {outdated ? outdatedLabel(friend.location!.updatedAt) : formatRelativeTime(friend.location!.updatedAt)}
             </AppText>
           ) : null}
         </View>

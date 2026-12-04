@@ -15,12 +15,6 @@ import type { PlanId } from '@/types/models';
 import { showToast } from '@/utils/toast';
 import { formatDate } from '@/utils/time';
 
-// TODO(9단계): 약관 본문은 확정된 약관 URL 로 교체
-const TERMS: TermItem[] = [
-  { key: 'service', label: '서비스 이용약관 동의', required: true, body: '서비스 이용약관 본문 (확정 전)' },
-  { key: 'privacy', label: '개인정보 수집 및 이용 동의', required: true, body: '개인정보 수집 및 이용 동의 본문 (확정 전)' },
-];
-
 /**
  * 피그마: 결제 정보 (283:39554 / 동의 283:39716 / 결제창 283:39874)
  * params: planId, yearly. 그룹 프리미엄은 없앴습니다 (10-26 대표님: 개인 등급 플래티넘·트리니티만)
@@ -36,6 +30,12 @@ export default function CheckoutScreen() {
   const [yearly, setYearly] = useState(params.yearly !== '0');
   const [agreed, setAgreed] = useState<string[]>([]);
   const [paying, setPaying] = useState(false);
+
+  // TODO(9단계): 약관 본문은 확정된 약관 URL 로 교체
+  const TERMS: TermItem[] = [
+    { key: 'service', label: t('plans.termService'), required: true, body: t('plans.termServiceBody') },
+    { key: 'privacy', label: t('plans.termPrivacy'), required: true, body: t('plans.termPrivacyBody') },
+  ];
 
   const card = PLANS.find((p) => p.id === params.planId) ?? PLANS[1];
 

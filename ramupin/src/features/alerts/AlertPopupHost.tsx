@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -8,6 +8,7 @@ import { useAlertStore, type AlertPopupPayload } from './alertStore';
 import { AppText, Avatar, Button } from '@/components/ui';
 import { formatDuration, minutesSince } from '@/features/journey/routeLayers';
 import { AppMapView } from '@/features/map/AppMapView';
+import { formatElapsed, isSosLive, sosPhase, useNow, type SosPhase } from '@/features/sos/sosTime';
 import { useSosVoice } from '@/features/sos/useSosVoice';
 import { makeStyles, radius, useColors } from '@/theme';
 import type { LatLng } from '@/types/models';
@@ -45,8 +46,10 @@ function PopupContent({ popup }: { popup: AlertPopupPayload }) {
   const colors = useColors();
   const { t } = useTranslation();
   switch (popup.kind) {
-    case 'sos':
-      return popup.status === 'resolved' || popup.status === 'cancelled' ? <EndedSosContent popup={popup} /> : <SosContent popup={popup} />;
+    case 'sos': {
+      const phase = sosPhase(popup.status, popup.sentAt);
+      return phase === 'live' ? <SosContent popup={popup} /> : <EndedSosContent popup={popup} variant={phase} />;
+    }
     case 'dangerZone':
       return (
         <>
@@ -70,7 +73,7 @@ function PopupContent({ popup }: { popup: AlertPopupPayload }) {
           <AppText variant="body2" color={colors.textSecondary}>
             {t('alerts.lastInfo', {
               place: popup.place?.placeName || popup.place?.address || t('alerts.unknown'),
-              time: `${formatDuration(minutesSince(popup.lastSeenAt))} 전 (${formatTimeOfDay(popup.lastSeenAt)})`,
+              time: t('alerts.agoAt', { ago: formatDuration(minutesSince(popup.lastSeenAt)), time: formatTimeOfDay(popup.lastSeenAt) }),
             })}
           </AppText>
         </>
@@ -114,17 +117,19 @@ function PopupContent({ popup }: { popup: AlertPopupPayload }) {
 
 type SosPopup = Extract<AlertPopupPayload, { kind: 'sos' }>;
 
+const ENDED_SOS_ICONS: Record<Exclude<SosPhase, 'live'>, keyof typeof Ionicons.glyphMap> = {
+  resolved: 'shield-checkmark',
+  cancelled: 'close-circle',
+  expired: 'time-outline',
+};
+
 /**
- * 지금 시각. 팝업이 열려 있는 동안 30초마다 바뀝니다.
- * 대표 리포트 4차: "현재 시각: 오전 8:21 · 0분 전" 이 열어 둔 채로 2분이 지나도 그대로였습니다
+ * 지금 도움이 필요한 SOS 인지. 종료·취소됐거나, 끝내지 않았어도 하루가 지난 SOS 는 지난 기록입니다.
+ * 12-04 이동수신 보고서 문제 1: 11/26 SOS 를 12/1 에 다시 열었더니 긴급 화면에 구조대·전화 버튼이 켜져 있었습니다
+ * (서버는 끝내지 않은 SOS 를 '도움 요청 중' 으로 계속 둡니다)
  */
-function useNow(intervalMs = 30_000) {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs]);
-  return now;
+function isLiveSos(popup: SosPopup): boolean {
+  return isSosLive(popup.status, popup.sentAt);
 }
 
 /** 피그마 v3.1 (7116:87038): 위에 [전송시간 · 음성] 칸, 가운데 지도, 아래 '현재 주소' 에 위치·좌표·고도·일시·전화번호를 모읍니다 */
@@ -153,7 +158,8 @@ function SosContent({ popup }: { popup: SosPopup }) {
             {t('alerts.sentAtInfo', {
               date: formatDate(sent, 'full'),
               sent: formatTimeOfDay(popup.sentAt),
-              ago: formatDuration(Math.max(0, Math.floor((now.getTime() - sent.getTime()) / 60_000))),
+              // 며칠 지난 것도 "5일" 처럼 날짜로 (12-04 이동수신 보고서 문제 1)
+              ago: formatElapsed((now.getTime() - sent.getTime()) / 60_000),
               now: formatTimeOfDay(now),
             })}
           </AppText>
@@ -176,11 +182,15 @@ function SosContent({ popup }: { popup: SosPopup }) {
  * 끝난 SOS ('안전 확인됨' / '취소됨'). 대표 리포트 4차: "안전하다고 알렸습니다" 를 눌렀는데 긴급 발신 화면과
  * 구조대 전화 버튼이 떴습니다 → 안전 알림 시각, 원래 SOS 시각·위치, 상태 '종료'만 보여 주고 전화 버튼은 두지 않습니다
  */
-function EndedSosContent({ popup }: { popup: SosPopup }) {
+function EndedSosContent({ popup, variant }: { popup: SosPopup; variant: Exclude<SosPhase, 'live'> }) {
   const styles = useStyles();
   const colors = useColors();
   const { t } = useTranslation();
-  const resolved = popup.status === 'resolved';
+  const resolved = variant === 'resolved';
+  // 끝내지 않은 채 하루가 지난 SOS (12-04 이동수신 보고서 문제 1). '종료된 SOS' 로, 전화 버튼 없이
+  const expired = variant === 'expired';
+  // 지난 기록이라 열 때 한 번만 계산합니다
+  const elapsed = useMemo(() => formatElapsed((Date.now() - new Date(popup.sentAt).getTime()) / 60_000), [popup.sentAt]);
   const place = [popup.place.placeName, popup.place.address].filter(Boolean).join(', ');
   const lines = [
     popup.endedAt ? t(resolved ? 'sos.endedAt' : 'sos.cancelledAt', { time: `${formatDate(new Date(popup.endedAt), 'full')} ${formatTimeOfDay(popup.endedAt)}` }) : null,
@@ -192,18 +202,24 @@ function EndedSosContent({ popup }: { popup: SosPopup }) {
   return (
     <>
       <View style={styles.endedHead}>
-        <Ionicons name={resolved ? 'shield-checkmark' : 'close-circle'} size={28} color={resolved ? GREEN : colors.textTertiary} />
+        <Ionicons name={ENDED_SOS_ICONS[variant]} size={28} color={resolved ? GREEN : colors.textTertiary} />
         <AppText variant="title3" style={styles.flex}>
-          {t(resolved ? 'sos.resolvedPopupTitle' : 'sos.cancelledPopupTitle', { name: popup.name })}
+          {t(`sos.${variant}PopupTitle`, { name: popup.name })}
         </AppText>
       </View>
       <AppText variant="body2" color={colors.textSecondary}>
-        {t(resolved ? 'sos.resolvedPopupMessage' : 'sos.cancelledPopupMessage')}
+        {t(`sos.${variant}PopupMessage`, { name: popup.name, elapsed })}
       </AppText>
       {hasSpot ? <MapCircle center={popup.place} name={popup.name} /> : null}
       <AppText variant="label1" color={colors.textSecondary}>
         {lines.join('\n')}
       </AppText>
+      {/* 지난 기록의 녹음은 눌러야 재생합니다 (저절로 틀지 않음, 12-04 이동수신 보고서 문제 1) */}
+      {expired && popup.hasVoice && popup.sosId ? (
+        <View style={styles.tiles}>
+          <VoiceTile sosId={popup.sosId} hasVoice />
+        </View>
+      ) : null}
     </>
   );
 }
@@ -263,8 +279,8 @@ function PopupButtons({ popup, dismiss }: { popup: AlertPopupPayload; dismiss: (
   const buttons: ReactNode[] = [];
   switch (popup.kind) {
     case 'sos':
-      // 끝난 SOS 에는 구조대·전화 버튼을 두지 않습니다 (대표 리포트 4차)
-      if (popup.status === 'resolved' || popup.status === 'cancelled') {
+      // 끝난 SOS·하루 지난 SOS 에는 구조대·전화 버튼을 두지 않습니다 (대표 리포트 4차, 12-04 이동수신 보고서 문제 1)
+      if (!isLiveSos(popup)) {
         buttons.push(<Button key="ok" label={t('common.confirm')} size="lg" onPress={dismiss} />);
         break;
       }
@@ -302,7 +318,7 @@ function PopupButtons({ popup, dismiss }: { popup: AlertPopupPayload; dismiss: (
   return (
     <>
       {buttons}
-      {(popup.kind === 'sos' && popup.status !== 'resolved' && popup.status !== 'cancelled') || popup.kind === 'noMovement' ? (
+      {(popup.kind === 'sos' && isLiveSos(popup)) || popup.kind === 'noMovement' ? (
         <Pressable accessibilityRole="button" onPress={dismiss} style={styles.closeLink}>
           <AppText variant="label1" color={colors.textTertiary}>
             {t('common.close')}

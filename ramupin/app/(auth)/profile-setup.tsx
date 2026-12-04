@@ -7,6 +7,7 @@ import { authApi } from '@/api/endpoints/auth';
 import { AppText, Button, SegmentButtons, TextField } from '@/components/ui';
 import { CharacterPicker } from '@/features/settings/CharacterPicker';
 import { OnboardingLayout } from '@/features/onboarding/OnboardingLayout';
+import { providerLabel } from '@/features/auth/providerLabel';
 import { useSignUpStore } from '@/stores/signUpStore';
 import { useColors } from '@/theme';
 import type { Gender } from '@/types/models';
@@ -29,10 +30,6 @@ function parseBirth(text: string): Date | null {
   return valid ? date : null;
 }
 
-/** 안내 문구에 쓸 이름 ('naver' → '네이버') */
-function providerLabel(provider: string): string {
-  return { kakao: '카카오', naver: '네이버', google: '구글', x: 'X' }[provider] ?? provider;
-}
 
 /** 보호자 동의가 필요한 나이 (국내 만 14세. 나라별 기준은 서버 guardian.service.ts) */
 const GUARDIAN_CONSENT_AGE = 14;

@@ -124,7 +124,7 @@ export default function QrScanScreen() {
           <View style={styles.resultRow}>
             <Avatar name={found.nickname} imageUrl={found.avatarUrl} />
             <AppText variant="title2" color={colors.textStrong}>
-              {found.nickname}님
+              {t('friendAdd.scanResultName', { name: found.nickname })}
             </AppText>
           </View>
           <AppText variant="body2Bold" style={styles.resultText}>

@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText, Avatar, Screen, ShareLevelIcon, Switch } from '@/components/ui';
 import { useFriends } from '@/features/friends/queries';
+import { isHideModeActive } from '@/features/location/hideScope';
 import { useHideMode, useSaveHideMode } from '@/features/settings/queries';
 import { makeStyles, radius, useColors } from '@/theme';
 import type { LocationShareLevel } from '@/types/models';
@@ -35,16 +36,26 @@ export default function HideModeScreen() {
   const save = useSaveHideMode();
   const { data: friends = [] } = useFriends();
   const [periodOpen, setPeriodOpen] = useState(false);
+  // 꺼진 상태에서 고른 기간. 기간만 바꿔서는 숨김이 켜지지 않고, 스위치를 켤 때 적용합니다 (12-04 A32 리포트 E-01)
+  const [pendingHours, setPendingHours] = useState<number | null>(null);
 
-  const hideAll = setting?.hideAll ?? false;
+  // 지도 배너와 같은 기준 (기간이 지났으면 꺼진 것)
   const until = setting?.until ? new Date(setting.until) : null;
+  const hideAll = isHideModeActive(setting);
   const scope = setting?.scope ?? 'server_only';
+  const untilFrom = (hours: number | null) => (hours ? new Date(Date.now() + hours * 3600_000).toISOString() : null);
 
-  const setHideAll = (value: boolean) => save.mutate({ hideAll: value, until: value ? (setting?.until ?? null) : null, scope });
+  const setHideAll = (value: boolean) => save.mutate({ hideAll: value, until: value ? untilFrom(pendingHours) : null, scope });
   const setPeriod = (hours: number | null) => {
     setPeriodOpen(false);
-    save.mutate({ hideAll: true, until: hours ? new Date(Date.now() + hours * 3600_000).toISOString() : null, scope });
+    setPendingHours(hours);
+    if (hideAll) save.mutate({ hideAll: true, until: untilFrom(hours), scope });
   };
+  const periodLabel = hideAll
+    ? until
+      ? t('hideMode.until', { time: formatDateTime(until) })
+      : t('hideMode.periodNone')
+    : t(`hideMode.${PERIODS.find((p) => p.hours === pendingHours)?.key ?? 'periodNone'}`);
   const setScope = (next: 'server_only' | 'off_server') => save.mutate({ hideAll, until: setting?.until ?? null, scope: next });
 
   return (
@@ -64,8 +75,8 @@ export default function HideModeScreen() {
           <AppText variant="headline" style={styles.flex}>
             {t('hideMode.period')}
           </AppText>
-          <AppText variant="label1" color={colors.textTertiary}>
-            {until ? t('hideMode.until', { time: formatDateTime(until) }) : ''}
+          <AppText variant="label1" color={colors.textTertiary} numberOfLines={1} style={styles.periodLabel}>
+            {periodLabel}
           </AppText>
           <Ionicons name={periodOpen ? 'chevron-down' : 'chevron-forward'} size={20} color={colors.textTertiary} />
         </Pressable>
@@ -138,6 +149,7 @@ const useStyles = makeStyles((colors) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 },
   divider: { height: 1, backgroundColor: colors.surfaceStrong, marginVertical: 4 },
   periodItem: { paddingVertical: 10, paddingHorizontal: 8 },
+  periodLabel: { flexShrink: 1 },
   scopeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 6 },
   levelSection: { gap: 8 },
   dimmed: { opacity: 0.4 },

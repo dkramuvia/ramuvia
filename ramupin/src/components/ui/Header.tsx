@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from './AppText';
@@ -19,6 +20,7 @@ interface HeaderProps {
 /** 피그마 상단 바: 높이 48, 뒤로가기 48x48 영역, 가운데 제목 (SUIT 16 bold) */
 export function Header({ title, showBack = router.canGoBack(), onBack, backIcon = 'back', right }: HeaderProps) {
   const colors = useColors();
+  const { t } = useTranslation();
   return (
     <View style={styles.container}>
       <AppText variant="body1Bold" align="center" numberOfLines={1} style={styles.title}>
@@ -27,7 +29,7 @@ export function Header({ title, showBack = router.canGoBack(), onBack, backIcon 
       {showBack ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={backIcon === 'close' ? '닫기' : '뒤로가기'}
+          accessibilityLabel={t(backIcon === 'close' ? 'a11y.close' : 'a11y.back')}
           hitSlop={4}
           onPress={onBack ?? (() => router.back())}
           style={styles.side}

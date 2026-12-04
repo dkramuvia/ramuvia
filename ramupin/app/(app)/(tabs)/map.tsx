@@ -5,7 +5,7 @@ import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Dimensions, Image, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { AppState, Dimensions, Image, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as Haptics from 'expo-haptics';
@@ -14,6 +14,7 @@ import { AppText, Avatar, Popup, SheetScrollView, SnapSheet, type SnapSheetHandl
 import { FriendRow } from '@/features/friends/FriendRow';
 import { useHospitals, type Hospital } from '@/features/hospitals/useHospitals';
 import { useFriendRequests, useFriends } from '@/features/friends/queries';
+import { isHideModeActive } from '@/features/location/hideScope';
 import { gpsSignal, type GpsSignal } from '@/features/location/signal';
 import { getActivity } from '../../../modules/ramupin-gps';
 import { stayedSince } from '@/features/location/backgroundTask';
@@ -182,7 +183,7 @@ export default function MapScreen() {
   // 숨기기 모드가 켜져 있으면 지도 위에 띠로 알립니다 (대표 리포트 90)
   const { data: hideMode } = useHideMode();
   const saveHideMode = useSaveHideMode();
-  const hiding = !!hideMode?.hideAll && (!hideMode.until || new Date(hideMode.until).getTime() > Date.now());
+  const hiding = isHideModeActive(hideMode);
 
   // 지도를 보는 동안 화면이 꺼지지 않게 합니다 (대표 리포트 2). 다른 탭으로 가면 풉니다
   useEffect(() => {
@@ -206,6 +207,29 @@ export default function MapScreen() {
     if (following && activeId === 'me') mapRef.current?.panTo(location);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location?.latitude, location?.longitude]);
+
+  // 앱으로 돌아오면 다시 나를 따라갑니다 (11-30: 다시 켜도 '내 위치' 를 눌러야 내가 보였음).
+  // 닫혀 있는 동안 멀리 이동했을 수 있어 지금 있는 곳을 바로 보여 줍니다. 새 위치가 오면 위 효과가 이어서 따라갑니다
+  const latestLocation = useRef(location);
+  latestLocation.current = location;
+  // 친구를 보여 달라고 한 마지막 시각 (친구 누름·People 에서 넘어온 focus)
+  const friendFocusAt = useRef(0);
+  useEffect(() => {
+    // 뒤로 간 시각. 0 이면 뒤로 가지 않았던 것 (알림창 내림 같은 잠깐의 비활성은 되돌리지 않습니다)
+    let backgroundedAt = 0;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') backgroundedAt = Date.now();
+      if (state !== 'active' || !backgroundedAt) return;
+      const since = backgroundedAt;
+      backgroundedAt = 0;
+      // 뒤에 있는 동안 친구를 보여 달라고 했으면 나로 되돌리지 않습니다 (12-04 이동수신 보고서 문제 4)
+      if (friendFocusAt.current > since) return;
+      setActiveId('me');
+      setFollowing(true);
+      if (latestLocation.current) mapRef.current?.moveTo(latestLocation.current);
+    });
+    return () => sub.remove();
+  }, []);
 
   // 친구를 활성화하면 그 친구를 보는 중이라 따라가기를 멈춥니다
   useEffect(() => {
@@ -241,21 +265,33 @@ export default function MapScreen() {
       return;
     }
     setActiveId(friend.id);
+    // 첫 위치가 늦게 오면 '처음 한 번 내 위치로' 가 친구 화면을 덮었습니다 (12-04 이동수신 보고서 문제 4)
+    centeredOnce.current = true;
+    friendFocusAt.current = Date.now();
     mapRef.current?.moveTo(friend.location, 0.006);
     sheetRef.current?.snapToIndex(0);
   };
 
-  // People 탭에서 친구를 누르면 /map?focus=친구id 로 옵니다
-  const { focus } = useLocalSearchParams<{ focus?: string }>();
+  /**
+   * People 탭에서 친구를 누르면 /map?focus=친구id&at=누른시각 으로 옵니다.
+   * 12-04 이동수신 보고서 문제 4: 친구를 눌렀는데 내 위치(오산)가 보였습니다.
+   * 1. 지도 탭이 아직 안 보일 때(People 에서 넘어오는 중) 카메라를 옮기면 무시될 수 있고, setParams 도 보이는 화면(People)에 걸리면
+   *    focus 가 지워지지 않아 같은 친구를 다시 눌러도 아무 일이 없습니다 → 지도 탭이 보인 뒤에 처리합니다
+   * 2. at 이 바뀌면 같은 친구를 또 눌러도 다시 보여 줍니다
+   */
+  const { focus, at: focusAt } = useLocalSearchParams<{ focus?: string; at?: string }>();
   useEffect(() => {
     if (!focus) return;
+    // 아직 못 보여 줬어도 요청은 받은 것 (앱으로 돌아올 때 나로 되돌리지 않게)
+    friendFocusAt.current = Date.now();
+    if (!focused) return;
     const friend = friends.find((f) => f.id === focus);
     // 친구 목록을 아직 못 받았으면 받은 뒤에 다시 봅니다
     if (!friend) return;
-    router.setParams({ focus: undefined });
+    router.setParams({ focus: undefined, at: undefined });
     focusFriend(friend);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focus, friends]);
+  }, [focus, focusAt, friends, focused]);
 
   // 로드뷰 미리보기는 친구를 고른 순간의 자리로 엽니다. 친구가 움직일 때마다 다시 불러오지 않게
   const previewAt = useMemo(
@@ -354,8 +390,9 @@ export default function MapScreen() {
         coordinate,
         name: f.nickname,
         avatarUrl: f.avatarUrl,
-        // 친구 배지는 이동 속도·머문 시간만 (피그마: 검은 배지)
-        status: statusText({ speedKmh: f.speedKmh, stayedSince: f.stayedSince, moving: f.moving }),
+        // 친구 배지는 이동 속도·머문 시간만 (피그마: 검은 배지).
+        // 30분 넘게 지난 위치는 주황 '위치 오래됨 · N시간 전' (12-04 이동수신 보고서 문제 6)
+        status: statusText({ speedKmh: f.speedKmh, stayedSince: f.stayedSince, moving: f.moving, updatedAt: f.location?.updatedAt }),
         onOpen: () => router.push(`/journey/${f.id}`),
       });
 
@@ -553,7 +590,9 @@ export default function MapScreen() {
               onPress={() => router.push('/sos')}
               style={({ pressed }) => [styles.sosButton, pressed && styles.pressed]}
             >
-              <Image source={ICON_SOS} style={styles.sosIcon} />
+              <View pointerEvents="none" style={styles.sosIconWrap}>
+                <Image source={ICON_SOS} style={styles.sosIcon} />
+              </View>
             </Pressable>
           </View>
           <View style={styles.topButtons}>
@@ -660,6 +699,7 @@ export default function MapScreen() {
         // 처음엔 지도만 보이게 친구 목록은 접어 둡니다. 끌어 올리면 펼쳐집니다 (대표님 10-08)
         initialIndex={0}
         onIndexChange={setSheetIndex}
+        collapseOnBack
         // 아래 메뉴가 지도 위에 떠 있어서(탭 _layout) 시트는 메뉴 위에 둡니다
         bottomInset={navHeight}
         tabHandle
@@ -870,7 +910,10 @@ const useStyles = makeStyles((colors) => ({
   address: { flex: 1 },
   topButtons: { alignItems: 'flex-end', gap: 12, paddingTop: 8 },
   // 피그마 v3.1 지도 메인 (953 폭 → 402): SOS 251 → 약 88, 내위치·로드뷰 약 72. 그림 자체에 바닥 그림자가 있어 바탕을 깔지 않습니다
-  sosButton: { width: 88, height: 88, marginTop: 8, marginLeft: -6 },
+  // 날씨 배지 바로 아래라, 이미지의 투명 여백까지 눌리는 SOS 가 날씨를 누를 때 열렸습니다 (12-04 보고서).
+  // 그래서 눌리는 곳은 그림 아래쪽 72×72 만. 그림(88)은 예전 자리(위 8, 왼쪽 -6) 그대로 겹쳐 그립니다
+  sosButton: { width: 72, height: 72, marginTop: 8 + 88 - 72, marginLeft: -6 + (88 - 72) / 2 },
+  sosIconWrap: { position: 'absolute', top: -(88 - 72), left: -(88 - 72) / 2 },
   sosBanner: { paddingHorizontal: layout.screenPadding },
   sosIcon: { width: 88, height: 88 },
   clayButton: { width: 72, height: 72, marginRight: -6 },

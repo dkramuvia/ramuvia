@@ -309,6 +309,8 @@ export const MapboxImpl = forwardRef<MapImplHandle, MapImplProps>(function Mapbo
                 */}
                 <View
                   style={m.lift != null ? { paddingBottom: m.lift } : undefined}
+                  accessible={!!m.accessibilityLabel}
+                  accessibilityLabel={m.accessibilityLabel}
                   onTouchStart={press.onTouchStart}
                   onTouchEnd={press.onTouchEnd}
                 >

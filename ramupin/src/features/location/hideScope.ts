@@ -20,13 +20,21 @@ export function rememberHideMode(setting: HideModeSetting) {
   }
 }
 
+/** 숨김 모드가 지금 켜져 있는지 (기간이 지났으면 꺼진 것) */
+export function isHideModeActive(
+  setting: Pick<HideModeSetting, 'hideAll' | 'until'> | null | undefined,
+  now = Date.now(),
+): boolean {
+  return !!setting?.hideAll && (!setting.until || new Date(setting.until).getTime() > now);
+}
+
 /** 지금 위치를 서버로 보내지 말아야 하는지 */
 export function isHiddenFromServer(now = Date.now()): boolean {
   try {
     const raw = Storage.getItemSync(KEY);
     if (!raw) return false;
     const { until } = JSON.parse(raw) as { until: string | null };
-    return !until || new Date(until).getTime() > now;
+    return isHideModeActive({ hideAll: true, until }, now);
   } catch {
     return false;
   }

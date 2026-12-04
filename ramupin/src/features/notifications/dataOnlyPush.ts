@@ -31,6 +31,12 @@ type DataOnlyPush = {
 
 const handled = new Set<string>();
 
+/** 제목과 내용을 소리로 읽습니다. 한글이 있으면 한국어로, 아니면 영어로 (영어 문장을 한국어 목소리로 읽던 것) */
+export function speakTitleBody(title?: string | null, body?: string | null) {
+  const text = [title, body].filter(Boolean).join('. ');
+  Speech.speak(text, { language: /[가-힣]/.test(text) ? 'ko-KR' : 'en-US' });
+}
+
 export function isDataOnlyPush(data: unknown): data is DataOnlyPush {
   return !!data && typeof data === 'object' && (data as DataOnlyPush).dataOnly === '1';
 }
@@ -42,7 +48,7 @@ export async function handleDataOnlyPush(push: DataOnlyPush) {
 
   const { title = '', body = '', channelId, pushId, dataOnly: _dataOnly, tts, ...rest } = push;
   // 읽기는 여기서 합니다. 띄운 알림은 tts 를 빼서 받음·누름 처리에서 다시 읽지 않게 합니다
-  if (tts === '1') Speech.speak([title, body].filter(Boolean).join('. '), { language: 'ko-KR' });
+  if (tts === '1') speakTitleBody(title, body);
   await Notifications.scheduleNotificationAsync({
     content: { title, body, data: { ...rest, id: pushId, tts: '0' } },
     trigger: channelId ? { channelId } : null,

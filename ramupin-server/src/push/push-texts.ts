@@ -32,6 +32,7 @@ export const PUSH_TEXTS = {
     locationFixedHours: '{{nickname}}님의 위치가 {{hours}}시간 고정되었습니다',
     checkSafety: '{{nickname}}님의 안전을 확인하세요',
     noSignal: '{{nickname}}님의 위치 신호가 확인되지 않습니다',
+    noSignalHours: '{{nickname}}님의 위치가 {{hours}}시간째 확인되지 않습니다',
 
     friendRequestSent: '{{nickname}}님이 친구 요청을 보냈어요',
     friendRequestAccepted: '{{nickname}}님이 친구 요청을 수락했어요',
@@ -43,43 +44,39 @@ export const PUSH_TEXTS = {
 
     sessionReplaced: '다른 기기에서 로그인되어 이 휴대폰의 위치 공유가 중단되었어요',
   },
-  // 임시 영어 (대표님 번역본이 오면 바꿉니다)
+  // 대표님 번역 (11-30)
   en: {
-    appName: 'RamuPin',
-    safetyAlertTitle: 'RamuPin safety alert',
-    someone: 'Someone',
-    friend: 'A friend',
-    unknownName: 'Unknown',
-    unknownPlace: 'Location unknown',
-
-    sosTitle: 'SOS from {{nickname}}',
-    sosBody: '{{place}} · Please check now',
-    sosAudioTitle: 'SOS voice message from {{nickname}}',
-    sosAudioBody: 'A voice recording was added to the SOS. Tap to listen.',
-    sosCancelled: 'The SOS was cancelled.',
-    sosResolved: '{{nickname}} says they are safe.',
-
-    safeZoneEnter: '{{nickname}} arrived at {{zone}}',
-    safeZoneLeave: '{{nickname}} left {{zone}}',
-    dangerZoneNear: 'You are near {{zone}}. Please move carefully.',
-    speeding: '{{nickname}} is moving at {{speed}} km/h',
-
+    appName: "RamuPin",
+    safetyAlertTitle: "RamuPin Safety Alert",
+    someone: "Someone",
+    friend: "Friend",
+    unknownName: "Unknown",
+    unknownPlace: "Location needs verification",
+    sosTitle: "Emergency SOS from {{nickname}}",
+    sosBody: "{{place}} · Check now",
+    sosAudioTitle: "SOS recording from {{nickname}}",
+    sosAudioBody: "A voice recording was added to the SOS. Tap to listen.",
+    sosCancelled: "The SOS was cancelled.",
+    sosResolved: "{{nickname}} reported that they're safe.",
+    safeZoneEnter: "{{nickname}} arrived at {{zone}}",
+    safeZoneLeave: "{{nickname}} left {{zone}}",
+    dangerZoneNear: "You're near {{zone}}. Proceed with caution.",
+    speeding: "{{nickname}} is moving at {{speed}} km/h",
     batteryLow: "{{nickname}}'s battery is low",
-    phoneOff: "{{nickname}}'s phone has turned off",
-    phoneOffHours: "{{nickname}}'s phone has been off for {{hours}} hours. Please check on them",
+    phoneOff: "{{nickname}}'s phone is off",
+    phoneOffHours: "{{nickname}}'s phone has been off for {{hours}} hours. Please check on them.",
     locationFixedHours: "{{nickname}}'s location hasn't changed for {{hours}} hours",
-    checkSafety: 'Please check that {{nickname}} is safe',
-    noSignal: "{{nickname}}'s location signal can't be found",
-
-    friendRequestSent: '{{nickname}} sent you a friend request',
-    friendRequestAccepted: '{{nickname}} accepted your friend request',
+    checkSafety: "Check whether {{nickname}} is safe",
+    noSignal: "No location signal from {{nickname}}",
+    // 12-04 추가 (대표님 번역 전 임시)
+    noSignalHours: "No location from {{nickname}} for {{hours}} hours",
+    friendRequestSent: "{{nickname}} sent you a friend request",
+    friendRequestAccepted: "{{nickname}} accepted your friend request",
     groupKicked: "You were removed from the '{{group}}' group",
     groupDeleted: "The '{{group}}' group was deleted",
-
-    chatLocation: 'Shared a location.',
-    chatPhoto: 'Sent a photo.',
-
-    sessionReplaced: 'You signed in on another device, so location sharing on this phone has stopped.',
+    chatLocation: "Shared a location.",
+    chatPhoto: "Sent a photo.",
+    sessionReplaced: "You signed in on another device. Location sharing has stopped on this phone.",
   },
 } as const satisfies Record<'ko' | 'en', Record<string, string>>;
 

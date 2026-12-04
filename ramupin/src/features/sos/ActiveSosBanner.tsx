@@ -7,6 +7,7 @@ import { AppText } from '@/components/ui';
 import { formatTimeOfDay } from '@/utils/time';
 import { useActiveSos } from './queries';
 import { useResolveSosConfirm } from './ResolveSosConfirm';
+import { formatElapsed, useNow } from './sosTime';
 
 /**
  * 지도 위 "SOS 도움 요청 중 · 상황 종료" 띠 (대표 리포트 4차).
@@ -23,9 +24,7 @@ export function ActiveSosBanner() {
     <View style={styles.wrap}>
       <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/sos-received', params: { tab: 'sent' } })} style={styles.left}>
         <Ionicons name="alert-circle" size={18} color="#FFFFFF" />
-        <AppText variant="label1Bold" color="#FFFFFF" numberOfLines={1} style={styles.flex}>
-          {t('sos.activeBanner', { time: formatTimeOfDay(active.createdAt) })}
-        </AppText>
+        <BannerLabel createdAt={active.createdAt} />
       </Pressable>
       <Pressable accessibilityRole="button" disabled={confirm.pending} onPress={() => confirm.ask(active.id)} hitSlop={6} style={styles.end}>
         <AppText variant="label2Bold" color="#E8261B">
@@ -34,6 +33,21 @@ export function ActiveSosBanner() {
       </Pressable>
       {confirm.popup}
     </View>
+  );
+}
+
+/** 띠 문구. 1분마다 바뀌는 시계는 SOS 가 있을 때만 돕니다 */
+function BannerLabel({ createdAt }: { createdAt: string }) {
+  const { t } = useTranslation();
+  // 12-04 이동수신 보고서 문제 2: 끝내는 것을 잊은 SOS 가 5~12시간씩 떠 있었습니다. 얼마나 지났는지 함께 ("5시간째")
+  const now = useNow(60_000);
+  const minutes = (now.getTime() - new Date(createdAt).getTime()) / 60_000;
+  return (
+    <AppText variant="label1Bold" color="#FFFFFF" numberOfLines={1} style={styles.flex}>
+      {minutes >= 1
+        ? t('sos.activeBannerElapsed', { time: formatTimeOfDay(createdAt), elapsed: formatElapsed(minutes, { coarse: true }) })
+        : t('sos.activeBanner', { time: formatTimeOfDay(createdAt) })}
+    </AppText>
   );
 }
 

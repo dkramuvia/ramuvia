@@ -61,6 +61,25 @@ export function wallTimeToUtc(local: string, timezone: string): Date {
 const DAY_MS = 86_400_000;
 
 /**
+ * 받은 예약 메시지의 알림 내역 id. 보낸 시각(sent_at·last_sent_at)과 같은 값으로 만들어,
+ * 푸시 data.id 와 서버 알림 내역이 앱에서 한 줄로 합쳐집니다
+ */
+export function scheduledHistoryId(messageId: string, sentAt: Date): string {
+  return `scheduled-${messageId}-${sentAt.getTime()}`;
+}
+
+/** 화면에서 고른 뒤 저장까지 걸리는 시간만큼은 봐줍니다 */
+const PAST_GRACE_MS = 60_000;
+
+/**
+ * 한 번짜리를 지난 시각으로 저장하면 발송기가 바로 보내거나(1시간 안) 늦었다고 건너뜁니다.
+ * 어느 쪽도 사용자가 바란 것이 아니라 이유를 돌려줍니다 (12-04 A32 리포트 E-05)
+ */
+export function assertNotPast(scheduledAt: Date, now = Date.now()) {
+  if (scheduledAt.getTime() < now - PAST_GRACE_MS) throw appError(400, 'SCHEDULED_AT_PAST', '지난 시각으로는 예약할 수 없습니다');
+}
+
+/**
  * 매일 반복이면 고른 시각이 이미 지났을 때 다음 날 같은 시각으로 옮깁니다.
  * "매일 오전 8시"를 오전 10시에 걸면 첫 메시지는 내일 오전 8시입니다
  */
@@ -116,6 +135,7 @@ export class ScheduledMessageService {
   async create(userId: string, input: ScheduledMessageInput): Promise<ScheduledMessageResponse> {
     await this.assertFriend(userId, input.targetUserId);
     const scheduledAt = nextOccurrence(await this.resolveScheduledAt(input), input.repeat);
+    assertNotPast(scheduledAt);
     const row = await this.db
       .insertInto('member.scheduled_messages')
       .values({
@@ -144,12 +164,14 @@ export class ScheduledMessageService {
   /**
    * 고치기.
    *
-   * **이미 보낸 것은 못 고칩니다.** 고치게 두면 목록에는 새 내용이 보이는데 상대가 받은 것은
-   * 예전 내용이라, 무엇이 갔는지 알 수 없게 됩니다.
+   * 이미 보낸 한 번짜리도 **앞으로의 시각으로 다시 예약**하면 고칠 수 있습니다 — 새로 한 번 더 보내는 것이라
+   * 보냄 표시를 지웁니다. 예전에는 보낸 것을 404 로 막아, 앱에서 저장을 눌러도 아무 반응이 없었습니다
+   * (12-04 A32 리포트 E-05). 상대가 받은 예전 내용은 받는 폰의 알림 보관함에 남습니다.
    */
   async update(userId: string, id: string, input: ScheduledMessageInput): Promise<ScheduledMessageResponse> {
     await this.assertFriend(userId, input.targetUserId);
     const scheduledAt = nextOccurrence(await this.resolveScheduledAt(input), input.repeat);
+    assertNotPast(scheduledAt);
     const row = await this.db
       .updateTable('member.scheduled_messages')
       .set({
@@ -159,11 +181,12 @@ export class ScheduledMessageService {
         scheduled_at: scheduledAt,
         tts: input.tts,
         repeat: input.repeat,
+        sent_at: null,
+        failed_reason: null,
         updated_at: new Date(),
       })
       .where('id', '=', id)
       .where('user_id', '=', userId)
-      .where('sent_at', 'is', null)
       .returning(['id', 'target_id', 'title', 'body', 'scheduled_at', 'tts', 'repeat'])
       .executeTakeFirst();
     if (!row) throw appError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', '고칠 수 있는 예약 메시지가 없습니다');

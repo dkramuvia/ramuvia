@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import type { PlanId } from '@/types/models';
 
 /**
@@ -15,14 +16,11 @@ import type { PlanId } from '@/types/models';
  */
 export const DEMO_UNLOCK_MAPS = true;
 
-/** 화면에 보여 주는 등급 이름 ("0000 플랜부터 이용 가능") */
-export const PLAN_NAMES: Record<PlanId, string> = {
-  basic: '베이직',
-  platinum: '플래티넘',
-  trinity: '트리니티',
-  care: '케어',
-  guardian: '가디언',
-};
+/** 화면에 보여 주는 등급 이름 ("0000 플랜부터 이용 가능"). 앱 언어를 따라 읽을 때마다 번역합니다 */
+export const PLAN_NAMES = {} as Readonly<Record<PlanId, string>>;
+for (const id of ['basic', 'platinum', 'trinity', 'care', 'guardian'] satisfies PlanId[]) {
+  Object.defineProperty(PLAN_NAMES, id, { get: () => i18n.t(`planNames.${id}`), enumerable: true });
+}
 
 /**
  * 등급별 제한값·기능 (WBS 2.1: 수치 하드코딩 금지 → 서버 정책 API 로 내려받음).

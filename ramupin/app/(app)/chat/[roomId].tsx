@@ -2,15 +2,16 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlatList, Pressable, Share, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { groupsApi } from '@/api/endpoints/groups';
 import { AppText, Header, Popup } from '@/components/ui';
+import { setActiveChatRoom } from '@/features/chat/activeRoom';
 import { ChatInput } from '@/features/chat/ChatInput';
 import { MessageItem } from '@/features/chat/MessageItem';
 import { forgetRoom, retryInput, useChatMessages, useChatRooms, useReadState, useSendMessage } from '@/features/chat/queries';
@@ -21,6 +22,7 @@ import { useIsMe } from '@/stores/authStore';
 import type { ChatMessage } from '@/types/models';
 import { makeStyles, useColors } from '@/theme';
 import { useKeyboardPadding } from '@/utils/useKeyboardPadding';
+import { takePhotoWithCamera } from '@/utils/camera';
 import { showToast } from '@/utils/toast';
 import { formatDate } from '@/utils/time';
 
@@ -34,6 +36,13 @@ export default function ChatRoomScreen() {
   const { t } = useTranslation();
   const { roomId } = useLocalSearchParams<{ roomId: string }>();
   const isMe = useIsMe();
+  // 이 방을 보는 동안에는 이 방의 채팅 알림을 띄우지 않습니다 (다른 방·다른 화면에서는 띄움)
+  useFocusEffect(
+    useCallback(() => {
+      setActiveChatRoom(roomId);
+      return () => setActiveChatRoom(null);
+    }, [roomId]),
+  );
   // 상대 메시지를 길게 누르면 신고 (보완 4.11)
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   // 메시지를 길게 누르면 복사·신고 (대표 리포트 34)
@@ -65,12 +74,16 @@ export default function ChatRoomScreen() {
   const otherReadAt = !isGroupRoom ? readState[0]?.lastReadAt ?? null : null;
 
   const pickPhoto = async (source: 'library' | 'camera') => {
-    const result =
-      source === 'camera'
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
-    if (result.canceled || !result.assets[0]) return;
-    const asset = result.assets[0];
+    // 카메라는 권한 확인·실패 안내를 함께 하는 공용 함수로 (12-04 A32 리포트 E-04: 눌러도 아무 반응 없음)
+    let assets: ImagePicker.ImagePickerAsset[] | null;
+    if (source === 'camera') {
+      assets = await takePhotoWithCamera();
+    } else {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 }).catch(() => null);
+      assets = result && !result.canceled ? result.assets : null;
+    }
+    const asset = assets?.[0];
+    if (!asset) return;
     setWithLocation(false);
     setPhotoDraft({ uri: asset.uri, width: asset.width, height: asset.height });
   };

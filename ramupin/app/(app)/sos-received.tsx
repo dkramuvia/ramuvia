@@ -8,6 +8,7 @@ import type { ReceivedSos, SentSos } from '@/api/endpoints/sos';
 import { AppText, Avatar, QueryState, Screen, UnderlineTabs } from '@/components/ui';
 import { useReceivedSos, useSentSos } from '@/features/sos/queries';
 import { useResolveSosConfirm } from '@/features/sos/ResolveSosConfirm';
+import { sosPhase } from '@/features/sos/sosTime';
 import { formatSeconds, useSosVoice } from '@/features/sos/useSosVoice';
 import { useAuthStore } from '@/stores/authStore';
 import { makeStyles, radius, useColors } from '@/theme';
@@ -128,12 +129,14 @@ function SosCard({
   const styles = useStyles();
   const colors = useColors();
   const { t } = useTranslation();
-  const ended = sos.status !== 'sent';
+  // 끝내지 않았어도 하루 지난 SOS 는 '종료된 SOS' 로 (12-04 이동수신 보고서 문제 1. 서버에는 자동 종료가 없습니다)
+  const phase = sosPhase(sos.status, sos.createdAt);
+  const live = phase === 'live';
   const hasCoords = sos.latitude != null && sos.longitude != null;
   const place = sos.placeName && sos.placeAddress ? `${sos.placeName} (${sos.placeAddress})` : (sos.placeName ?? sos.placeAddress);
 
   return (
-    <View style={[styles.card, ended && styles.cardDim]}>
+    <View style={[styles.card, !live && styles.cardDim]}>
       <Pressable accessibilityRole="button" onPress={onPress} disabled={!onPress} style={styles.header}>
         <Avatar name={name} />
         <View style={styles.flex}>
@@ -147,9 +150,9 @@ function SosCard({
           ) : null}
         </View>
         {/* 취소·종료된 SOS 도 지우지 않고 남겨 둡니다 — 나중에 "그때 무슨 일이었나"의 근거입니다 */}
-        <View style={[styles.status, sos.status === 'sent' && styles.statusActive]}>
-          <AppText variant="micro" color={sos.status === 'sent' ? colors.white : colors.textSecondary}>
-            {t(`sosReceived.status_${sos.status}`)}
+        <View style={[styles.status, live && styles.statusActive]}>
+          <AppText variant="micro" color={live ? colors.white : colors.textSecondary}>
+            {t(phase === 'expired' ? 'sosReceived.status_expired' : `sosReceived.status_${sos.status}`)}
           </AppText>
         </View>
       </Pressable>

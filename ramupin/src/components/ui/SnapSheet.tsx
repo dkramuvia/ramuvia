@@ -1,6 +1,8 @@
 import BottomSheet, { BottomSheetScrollView, type BottomSheetHandleProps } from '@gorhom/bottom-sheet';
+import { useFocusEffect } from 'expo-router';
 import { forwardRef, useCallback, useImperativeHandle, useRef, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { makeStyles } from '@/theme';
@@ -25,6 +27,11 @@ interface SnapSheetProps {
   above?: ReactNode;
   /** 스냅 위치가 바뀔 때 (지도 여백 조정 등) */
   onIndexChange?: (index: number) => void;
+  /**
+   * 화면이 보이는 동안 시트가 펼쳐져 있으면 안드로이드 뒤로가기는 시트만 접습니다 (가장 낮은 높이로).
+   * 펼친 채 뒤로가기를 누르면 앱이 닫히고, 돌아오면 시트가 그대로 열려 있었습니다 (12-04 A32 리포트 E-06)
+   */
+  collapseOnBack?: boolean;
   /** 스크롤 내용은 SheetScrollView 로 감싸야 끝까지 스크롤한 뒤 시트가 이어서 움직입니다 */
   children: ReactNode;
 }
@@ -41,10 +48,11 @@ export interface SnapSheetHandle {
 }
 
 export const SnapSheet = forwardRef<SnapSheetHandle, SnapSheetProps>(function SnapSheet(
-  { snapPoints, initialIndex, bottomInset = 0, compactHandle, tabHandle, header, above, onIndexChange, children },
+  { snapPoints, initialIndex, bottomInset = 0, compactHandle, tabHandle, header, above, onIndexChange, collapseOnBack, children },
   ref,
 ) {
   const styles = useStyles();
+  const { t } = useTranslation();
   const sheetRef = useRef<BottomSheet>(null);
   const lastIndex = snapPoints.length - 1;
   const index = useRef(initialIndex ?? lastIndex);
@@ -55,10 +63,23 @@ export const SnapSheet = forwardRef<SnapSheetHandle, SnapSheetProps>(function Sn
 
   useImperativeHandle(ref, () => ({ snapToIndex: (i: number) => sheetRef.current?.snapToIndex(i) }), []);
 
+  useFocusEffect(
+    useCallback(() => {
+      if (!collapseOnBack) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (index.current <= 0) return false;
+        sheetRef.current?.snapToIndex(0);
+        return true;
+      });
+      return () => sub.remove();
+    }, [collapseOnBack]),
+  );
+
   const Handle = useCallback(
     (_props: BottomSheetHandleProps) => (
       <Pressable
-        accessibilityRole="adjustable"
+        accessibilityRole="button"
+        accessibilityLabel={t('a11y.sheetHandle')}
         onPress={() => sheetRef.current?.snapToIndex(index.current === lastIndex ? 0 : lastIndex)}
         style={tabHandle ? styles.tabArea : [styles.grabberArea, compactHandle && styles.grabberAreaCompact]}
       >
@@ -71,7 +92,7 @@ export const SnapSheet = forwardRef<SnapSheetHandle, SnapSheetProps>(function Sn
         )}
       </Pressable>
     ),
-    [lastIndex, compactHandle, tabHandle],
+    [lastIndex, compactHandle, tabHandle, t],
   );
 
   return (
@@ -95,6 +116,8 @@ export const SnapSheet = forwardRef<SnapSheetHandle, SnapSheetProps>(function Sn
         // 탭 손잡이일 때는 손잡이 뒤가 비어 있어야 해서 바탕을 아래 내용에만 깝니다
         backgroundStyle={tabHandle ? styles.clear : styles.background}
         style={tabHandle ? undefined : styles.shadow}
+        // 라이브러리 기본값은 시트 전체를 'Bottom Sheet' 한 덩어리로 읽어, 안의 버튼을 하나씩 못 고릅니다 (12-04 A32 리포트 12)
+        accessible={false}
         onChange={(next) => {
           index.current = next;
           onIndexChange?.(next);

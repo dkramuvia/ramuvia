@@ -51,6 +51,8 @@ export default function GeofenceAlertsScreen() {
     );
   }
 
+  // 저장 팝업 문구: 고칠 때는 "추가됨" 이 아니라 "수정됨" (12-04 A32 리포트 E-02)
+  const savedKey = draft.id ? 'updated' : 'added';
   const find = (friendId: string) => picked.find((p) => p.friendId === friendId);
   const toggleFriend = (friendId: string, on: boolean) =>
     setPicked(on ? [...picked, { friendId, enter: true, leave: true }] : picked.filter((p) => p.friendId !== friendId));
@@ -171,8 +173,8 @@ export default function GeofenceAlertsScreen() {
 
       <Popup
         visible={saved}
-        title={t('geofence.addedTitle', { name: draft.name })}
-        message={t('geofence.addedMessage', { name: draft.name, address: draft.address })}
+        title={t(`geofence.${savedKey}Title`, { name: draft.name })}
+        message={t(`geofence.${savedKey}Message`, { name: draft.name, address: draft.address })}
         confirmLabel={t('common.confirm')}
         onConfirm={() => {
           setSaved(false);

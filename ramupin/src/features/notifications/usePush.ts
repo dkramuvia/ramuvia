@@ -1,11 +1,10 @@
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
-import * as Speech from 'expo-speech';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { inbox } from '@/db/inbox';
-import { handleDataOnlyPush, isDataOnlyPush } from './dataOnlyPush';
+import { handleDataOnlyPush, isDataOnlyPush, speakTitleBody } from './dataOnlyPush';
 import { registerForPush } from './push';
 import { selectIsSignedIn, useAuthStore } from '@/stores/authStore';
 import { queryClient } from '@/api/queryClient';
@@ -48,17 +47,32 @@ export function usePush() {
 
   // 3) 알림을 누르면 해당 화면으로
   useEffect(() => {
-    const tapped = Notifications.addNotificationResponseReceivedListener((response) => {
-      const content = response.notification.request.content;
-      saveToInbox(content);
-      speakIfAsked(response.notification.request);
-      const route = (content.data as { route?: string } | undefined)?.route;
-      // 서버가 보내 준 화면 주소. 없으면 알림 보관함(히스토리)으로
-      if (typeof route === 'string' && route.startsWith('/')) router.push(route as never);
-      else router.push('/settings/history');
-    });
+    const tapped = Notifications.addNotificationResponseReceivedListener(openResponse);
+    // 앱이 완전히 꺼져 있을 때 알림을 눌러 켜면 위 리스너가 놓칠 수 있습니다.
+    // 그 알림이 보관함에도 안 남고 화면도 안 열렸습니다 (12-04 A32 리포트 E-03). 켜질 때 한 번 확인합니다
+    void Notifications.getLastNotificationResponseAsync()
+      .then((last) => {
+        if (last) openResponse(last);
+      })
+      .catch(() => undefined);
     return () => tapped.remove();
   }, []);
+}
+
+/** 이미 처리한 알림 누름. 켜질 때 확인한 것과 리스너가 같은 걸 두 번 열지 않게 */
+const opened = new Set<string>();
+
+function openResponse(response: Notifications.NotificationResponse) {
+  const request = response.notification.request;
+  if (opened.has(request.identifier)) return;
+  opened.add(request.identifier);
+  const content = request.content;
+  saveToInbox(content);
+  speakIfAsked(request);
+  const route = (content.data as { route?: string } | undefined)?.route;
+  // 서버가 보내 준 화면 주소. 없으면 알림 보관함(히스토리)으로
+  if (typeof route === 'string' && route.startsWith('/')) router.push(route as never);
+  else router.push('/settings/history');
 }
 
 /** 이미 읽어 준 알림. 켜져 있을 때 받고 다시 눌러도 두 번 읽지 않습니다 */
@@ -76,7 +90,7 @@ function speakIfAsked(request: Notifications.NotificationRequest) {
     (d.kind === 'scheduledMessage' && d.tts === '1') || (d.kind === 'chat' && usePreferencesStore.getState().readMessagesAloud);
   if (!asked || spoken.has(request.identifier)) return;
   spoken.add(request.identifier);
-  Speech.speak([title, body].filter(Boolean).join('. '), { language: 'ko-KR' });
+  speakTitleBody(title, body);
 }
 
 type PushData = { kind?: string; track?: string; route?: string; id?: string; sosId?: string; status?: string };
@@ -107,7 +121,7 @@ function saveToInbox(content: Notifications.NotificationContent) {
   const kind = classify(data);
   if (!kind) return;
   // 제목이 앱 이름이 아니면(예약 메시지 제목·SOS 보낸 사람 등) 누가/무엇인지 보이게 함께 남깁니다
-  const title = content.title && content.title !== '라무핀' ? content.title : '';
+  const title = content.title && content.title !== '라무핀' && content.title !== 'RamuPin' ? content.title : '';
   const body = content.body ?? '';
   const message = title && !body.includes(title) ? `${title} · ${body}` : body || title;
   try {
@@ -124,3 +138,4 @@ function saveToInbox(content: Notifications.NotificationContent) {
     console.warn('[push] 보관함 저장 실패', String(error));
   }
 }
+

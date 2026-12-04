@@ -1,3 +1,4 @@
+import { isLocationOutdated, outdatedLabel } from '@/features/friends/staleLocation';
 import i18n from '@/i18n';
 import { formatSpeed, usePreferencesStore } from '@/stores/preferencesStore';
 
@@ -50,6 +51,8 @@ export interface StatusInput {
    * 11-27: 달리는 차에서 활동 인식이 '정지'·속도 없음이라 캐릭터는 움직이는데 '머무는 중' 으로 나왔습니다
    */
   moving?: boolean | null;
+  /** 친구의 마지막 위치 시각 (ISO). 오래됐으면 이동 상태 대신 '위치 오래됨' 배지 */
+  updatedAt?: string | null;
 }
 
 export interface MovementStatus {
@@ -57,9 +60,13 @@ export interface MovementStatus {
   text: string;
   /** 배지에 붙는 그림 */
   kind: MovementKind;
+  /** 친구의 마지막 위치가 오래됨. 배지를 경고색으로 (12-04 이동수신 보고서 문제 6) */
+  outdated?: boolean;
 }
 
-export function statusText({ activity, speedKmh, stayedSince, moving }: StatusInput): MovementStatus | null {
+export function statusText({ activity, speedKmh, stayedSince, moving, updatedAt }: StatusInput): MovementStatus | null {
+  // 30분 넘게 지난 위치는 주황 '위치 오래됨 · N시간 전' (12-04 이동수신 보고서 문제 6)
+  if (updatedAt && isLocationOutdated(updatedAt)) return { text: outdatedLabel(updatedAt), kind: 'staying', outdated: true };
   const speed = speedKmh ?? null;
   const movingBySpeed = speed != null && speed >= MOVING_SPEED_KMH;
   const walking = activity === 'walking' || activity === 'on_foot';

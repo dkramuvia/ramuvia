@@ -1,5 +1,6 @@
 import * as Location from 'expo-location';
 import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 
 import type { LatLng } from '@/types/models';
 
@@ -50,9 +51,24 @@ export function useMyLocation() {
       if (cancelled) subscription.remove();
     })();
 
+    // 11-30 실측: 앱을 닫았다 다시 켜면 내 위치가 예전 자리에 남아 있다가 '내 위치' 를 눌러야 나왔습니다.
+    // 백그라운드 동안 화면용 구독이 멈춰, 돌아왔을 때 기기가 아는 마지막 위치를 바로 보여 줍니다.
+    // 새로 측위하지는 않습니다 (훅을 쓰는 화면마다 GPS 를 켜게 됨). 이어서 오는 구독 위치가 다듬습니다
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      Location.getLastKnownPositionAsync({ maxAge: LAST_KNOWN_MAX_AGE_MS, requiredAccuracy: LAST_KNOWN_MAX_ACCURACY_M })
+        .then((last) => {
+          if (!last || cancelled || !isFreshEnough(last)) return;
+          // 구독으로 이미 더 새 위치를 받았으면 그대로
+          setLocation((prev) => (prev && prev.timestamp >= last.timestamp ? prev : toMyLocation(last)));
+        })
+        .catch(() => undefined);
+    });
+
     return () => {
       cancelled = true;
       subscription?.remove();
+      sub.remove();
     };
   }, []);
 

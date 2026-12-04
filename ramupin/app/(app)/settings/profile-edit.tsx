@@ -8,6 +8,7 @@ import { Image, Pressable, View } from 'react-native';
 import { profileApi } from '@/api/endpoints/settings';
 import { AppText, Button, Screen, SegmentButtons, TextField } from '@/components/ui';
 import { CharacterPicker } from '@/features/settings/CharacterPicker';
+import { providerLabel } from '@/features/auth/providerLabel';
 import { ProfileCard } from '@/features/settings/ProfileCard';
 import { useAccountInfo, useUpdateProfile } from '@/features/settings/queries';
 import { useAuthStore } from '@/stores/authStore';
@@ -208,7 +209,7 @@ export default function ProfileEditScreen() {
             [t('profileEdit.joinedAt'), formatDate(account.joinedAt, 'full')],
             [t('profileEdit.phone'), account.phoneMasked ?? '-'],
             [t('profileEdit.birthDate'), account.birthDate ? formatDate(account.birthDate, 'full') : '-'],
-            [t('profileEdit.loginWith'), account.providers.map((p) => t(`profileEdit.provider.${p}`, { defaultValue: p })).join(', ') || '-'],
+            [t('profileEdit.loginWith'), account.providers.map(providerLabel).join(', ') || '-'],
           ].map(([label, value]) => (
             <View key={label} style={styles.accountRow}>
               <AppText variant="body2" color={colors.textTertiary} style={styles.accountLabel}>

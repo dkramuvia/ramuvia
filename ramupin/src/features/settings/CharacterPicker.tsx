@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { FlatList, Image, Pressable, View } from 'react-native';
 
 import { characterAvatars } from './avatars';
@@ -30,6 +31,7 @@ interface CharacterPickerProps {
 export function CharacterPicker({ gender, value, onChange }: CharacterPickerProps) {
   const styles = useStyles();
   const colors = useColors();
+  const { t } = useTranslation();
   /**
    * 목록의 실제 폭. 화면 폭을 그냥 쓰면 안 됩니다 — 이 컴포넌트는 좌우 여백이 있는
    * 화면 안에 들어가서, 화면 폭으로 계산하면 카드가 여백만큼 오른쪽으로 밀립니다
@@ -100,10 +102,10 @@ export function CharacterPicker({ gender, value, onChange }: CharacterPickerProp
 
       {/* 가운데 카드 위에 겹쳐 놓는 좌우 화살표 (피그마). 카드를 가리지 않게 반투명 */}
       <View style={styles.arrows} pointerEvents="box-none">
-        <Pressable accessibilityRole="button" accessibilityLabel="이전 캐릭터" hitSlop={12} onPress={() => moveTo(index - 1)} style={styles.arrow}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('a11y.prevCharacter')} hitSlop={12} onPress={() => moveTo(index - 1)} style={styles.arrow}>
           <Ionicons name="chevron-back" size={16} color={colors.white} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="다음 캐릭터" hitSlop={12} onPress={() => moveTo(index + 1)} style={styles.arrow}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('a11y.nextCharacter')} hitSlop={12} onPress={() => moveTo(index + 1)} style={styles.arrow}>
           <Ionicons name="chevron-forward" size={16} color={colors.white} />
         </Pressable>
       </View>

@@ -92,6 +92,8 @@ export default function GalleryScreen() {
         ref={sheet}
         snapPoints={[SHEET_COLLAPSED, Math.max(sheetExpanded, SHEET_COLLAPSED + 1)]}
         initialIndex={0}
+        // 펼친 채 뒤로가기를 누르면 접기만 (12-04 A32 리포트 E-06)
+        collapseOnBack
         onIndexChange={(i) => {
           sheetIndex.current = i;
         }}

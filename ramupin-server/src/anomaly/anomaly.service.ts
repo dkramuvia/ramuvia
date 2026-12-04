@@ -169,6 +169,8 @@ export class AnomalyService {
           // userId·nickname: 히스토리에서 눌렀을 때 실제 친구 값을 보여 주려고 (대표 리포트 4차)
           data: { track: detection.track, stage: detection.stage, userId, nickname },
         })
+        // 12-04 보고서 문제 2: 서버는 알림을 만들었는데 받는 폰에 안 보였다고 해서, 몇 대에 보냈는지 남깁니다 (이름 없이 개수만)
+        .then(({ sent }) => this.logger.log(`이상징후 푸시 ${detection.track}/${detection.stage}: 친구 ${friendIds.length}명, 기기 ${sent}대`))
         .catch((error: unknown) => this.logger.error(`푸시 실패: ${String(error)}`));
     }
     // monitoring 은 따로 보내지 않습니다. 모니터링 사이트가 이 표를 읽어 보여 주고, 전화는 사람이 합니다
@@ -329,6 +331,7 @@ function messageFor(detection: Detection): { key: PushTextKey; hours?: number } 
     case 'fixed_charging':
       return { key: 'checkSafety' };
     case 'no_signal':
-      return { key: 'noSignal' };
+      // 같은 문구가 여러 번 오면 새 알림인지 모릅니다. 1시간부터는 몇 시간째인지 함께 (12-04 보고서 문제 2)
+      return hours ? { key: 'noSignalHours', hours } : { key: 'noSignal' };
   }
 }

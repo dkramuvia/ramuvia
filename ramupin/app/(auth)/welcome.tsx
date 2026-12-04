@@ -13,6 +13,7 @@ import { SocialAuthCancelled, signInWithFacebook, signInWithGoogle, signInWithNa
 import { applyLoginResult, type LoginOutcome } from '@/features/auth/session';
 import { devServerLogin } from '@/features/auth/useDevServerSession';
 import { OnboardingLayout } from '@/features/onboarding/OnboardingLayout';
+import { providerLabel } from '@/features/auth/providerLabel';
 import { useAuthStore } from '@/stores/authStore';
 import { useSignUpStore } from '@/stores/signUpStore';
 import { makeStyles, radius, useColors } from '@/theme';
@@ -57,7 +58,6 @@ const NOT_READY: Partial<Record<SocialProvider, string>> = {
   instagram: 'onboarding.notReady',
 };
 
-const PROVIDER_LABELS: Record<keyof typeof CODE_LOGINS | 'kakao', string> = { x: 'X', naver: '네이버', google: '구글', facebook: '페이스북', kakao: '카카오' };
 
 /** 피그마: 가입/로그인 선택 (348:14951) */
 export default function WelcomeScreen() {
@@ -75,10 +75,10 @@ export default function WelcomeScreen() {
   /** 로그인 모드에서 가입 안 된 계정으로 들어왔을 때 (제공자 이름) */
   const [notMember, setNotMember] = useState<string | null>(null);
 
-  const proceed = (outcome: LoginOutcome, providerLabel: string) => {
+  const proceed = (outcome: LoginOutcome, provider: SocialProvider) => {
     if (outcome === 'device-verification') router.push('/device-verify');
     else if (outcome === 'sign-up') {
-      if (mode === 'login') setNotMember(providerLabel);
+      if (mode === 'login') setNotMember(providerLabel(provider));
       else router.push('/terms');
     }
   };
@@ -106,12 +106,12 @@ export default function WelcomeScreen() {
     setPending(true);
     try {
       const auth = await CODE_LOGINS[provider]();
-      proceed(await applyLoginResult(await authApi.codeLogin(provider, auth, await getDeviceInput())), PROVIDER_LABELS[provider]);
+      proceed(await applyLoginResult(await authApi.codeLogin(provider, auth, await getDeviceInput())), provider);
     } catch (e) {
       if (e instanceof SocialAuthCancelled) return;
       const message = e instanceof Error ? e.message : String(e);
       if (__DEV__) console.warn(`[${provider}] 실패`, message, JSON.stringify(authErrorOf(e) ?? {}));
-      showToast(t('onboarding.socialFailed', { provider: PROVIDER_LABELS[provider] }));
+      showToast(t('onboarding.socialFailed', { provider: providerLabel(provider) }));
     } finally {
       setPending(false);
     }
@@ -123,7 +123,7 @@ export default function WelcomeScreen() {
     setPending(true);
     try {
       const kakaoToken = await signInWithKakao();
-      proceed(await applyLoginResult(await authApi.kakaoLogin(kakaoToken, await getDeviceInput())), PROVIDER_LABELS.kakao);
+      proceed(await applyLoginResult(await authApi.kakaoLogin(kakaoToken, await getDeviceInput())), 'kakao');
     } catch (e) {
       // 사용자가 카카오 로그인 창을 닫으면 취소 오류가 옵니다
       const message = e instanceof Error ? e.message : String(e);
@@ -158,7 +158,7 @@ export default function WelcomeScreen() {
    */
   const devSignUp = async () => {
     if (!isLive('auth')) {
-      showToast('서버 연결(auth)이 꺼져 있습니다');
+      showToast(t('onboarding.devAuthOff'));
       return;
     }
     try {
@@ -199,10 +199,10 @@ export default function WelcomeScreen() {
       </View>
 
       <View style={styles.koreanRow}>
-        <Pressable accessibilityRole="button" accessibilityLabel="카카오로 가입하기" onPress={() => login('kakao')}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('onboarding.signUpWith', { provider: providerLabel('kakao') })} onPress={() => login('kakao')}>
           <Image source={require('../../assets/icons/login-kakao.png')} style={styles.round} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="네이버로 가입하기" onPress={() => login('naver')}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('onboarding.signUpWith', { provider: providerLabel('naver') })} onPress={() => login('naver')}>
           <Image source={require('../../assets/icons/login-naver.png')} style={styles.round} />
         </Pressable>
       </View>
@@ -225,7 +225,7 @@ export default function WelcomeScreen() {
           </Pressable>
           <Pressable accessibilityRole="button" onPress={devSignUp} style={styles.devSkip}>
             <AppText variant="caption" color={colors.textMuted}>
-              개발용: 가입 흐름
+              {t('onboarding.devSignUp')}
             </AppText>
           </Pressable>
         </View>

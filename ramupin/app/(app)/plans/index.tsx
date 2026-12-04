@@ -22,7 +22,7 @@ const CARD_GAP = 16;
  */
 export default function PlansScreen() {
   const styles = useStyles();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { width } = useWindowDimensions();
   const me = useAuthStore((s) => s.user);
   const [yearly, setYearly] = useState(true);
@@ -41,7 +41,7 @@ export default function PlansScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <StatusBar style="dark" />
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} hitSlop={8} style={styles.back}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('a11y.back')} onPress={() => router.back()} hitSlop={8} style={styles.back}>
           <Ionicons name="chevron-back" size={24} color={INK} />
         </Pressable>
         <AppText variant="body1Bold" color={INK}>
@@ -58,6 +58,8 @@ export default function PlansScreen() {
         <FlatList
           ref={listRef}
           data={PLANS}
+          // 카드 문구는 PLANS 의 getter 로 읽습니다. data 가 그대로라 언어를 바꾸면 카드가 다시 안 그려지므로 (12-04 A32 리포트 E-08)
+          extraData={`${i18n.language}|${yearly}|${me?.plan}`}
           horizontal
           keyExtractor={(p) => p.id}
           showsHorizontalScrollIndicator={false}
@@ -103,7 +105,7 @@ export default function PlansScreen() {
 
         <View style={[styles.table, { backgroundColor: plan.tint }]}>
           <AppText variant="body1Bold" color={plan.accent} style={styles.tableHead}>
-            {`${plan.name} (${plan.englishName})`}
+            {t('plans.cardTitle', { name: plan.name, english: plan.englishName })}
           </AppText>
           {COMPARE_ROWS.map((row) => {
             const value = row.value(plan.id);

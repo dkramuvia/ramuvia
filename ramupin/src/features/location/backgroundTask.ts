@@ -15,6 +15,7 @@ import {
 } from '../../../modules/ramupin-gps';
 import { ADAPTIVE, decideState, intervalSecFor, type MoveState } from './adaptive';
 import { setMovement } from './movementState';
+import i18n from '@/i18n';
 import { distanceM } from './geo';
 import { isNearGeofence } from './geofenceSnapshot';
 import { isSosActive } from './sosMode';
@@ -324,8 +325,8 @@ async function startUpdates(intervalSec: number, accuracy: Location.LocationAccu
     deferredUpdatesInterval: ms,
     // 안드로이드는 이 알림이 떠 있어야 백그라운드 수집이 끊기지 않습니다
     foregroundService: {
-      notificationTitle: '라무핀이 위치를 확인하고 있어요',
-      notificationBody: '보호자에게 위치를 알리기 위해 사용 중입니다. 설정에서 끌 수 있어요.',
+      notificationTitle: i18n.t('locationService.title'),
+      notificationBody: i18n.t('locationService.body'),
       notificationColor: '#0095FF',
       killServiceOnDestroy: false,
     },

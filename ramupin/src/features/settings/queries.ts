@@ -35,7 +35,17 @@ export function useSaveHideMode() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (setting: HideModeSetting) => hideModeApi.save(setting),
-    onSuccess: (_d, setting) => queryClient.setQueryData(keys.hideMode, setting),
+    // 진행 중이던 조회가 예전 값으로 덮으면 지도 배너와 설정 스위치가 어긋납니다 (12-04 A32 리포트 E-01)
+    onMutate: async (setting) => {
+      await queryClient.cancelQueries({ queryKey: keys.hideMode });
+      const previous = queryClient.getQueryData<HideModeSetting>(keys.hideMode);
+      queryClient.setQueryData(keys.hideMode, setting);
+      return { previous };
+    },
+    onError: (error, _setting, context) => {
+      if (context?.previous) queryClient.setQueryData(keys.hideMode, context.previous);
+      showToast(serverMessage(error) ?? i18n.t('common.requestFailed'));
+    },
   });
 }
 
@@ -100,12 +110,27 @@ export function useRemoveGeofence() {
   });
 }
 
+/** 예약 메시지 저장을 서버가 거절한 이유(code) → 안내 문구 키 */
+const SCHEDULED_ERROR_KEYS: Record<string, string> = {
+  SCHEDULED_AT_PAST: 'scheduled.pastTime',
+  SCHEDULED_MESSAGE_NOT_FOUND: 'scheduled.notEditable',
+  NOT_FRIEND: 'scheduled.notFriend',
+};
+
 export const useScheduledMessages = () => useQuery({ queryKey: keys.scheduled, queryFn: scheduledMessagesApi.list });
 export function useSaveScheduledMessage() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (message: Omit<ScheduledMessage, 'id'> & { id?: string }) => scheduledMessagesApi.save(message),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.scheduled }),
+    // 서버가 거절하면 이유를 보여 줍니다. 예전에는 아무 반응 없이 편집 창만 남았습니다 (12-04 A32 리포트 E-05)
+    onError: (error) => {
+      const code = serverCode(error);
+      const key = code ? SCHEDULED_ERROR_KEYS[code] : undefined;
+      showToast(key ? i18n.t(key) : (serverMessage(error) ?? i18n.t('common.requestFailed')));
+      // 목록이 바뀌었을 수 있습니다 (이미 보냈거나 지워짐)
+      void queryClient.invalidateQueries({ queryKey: keys.scheduled });
+    },
   });
 }
 export function useRemoveScheduledMessage() {
@@ -138,4 +163,10 @@ export function useUpdateProfile() {
 function serverMessage(error: unknown): string | null {
   const message = isAxiosError<{ message?: unknown }>(error) ? error.response?.data?.message : undefined;
   return typeof message === 'string' ? message : null;
+}
+
+/** 서버가 보낸 거절 코드. 없으면 null */
+function serverCode(error: unknown): string | null {
+  const code = isAxiosError<{ code?: unknown }>(error) ? error.response?.data?.code : undefined;
+  return typeof code === 'string' ? code : null;
 }

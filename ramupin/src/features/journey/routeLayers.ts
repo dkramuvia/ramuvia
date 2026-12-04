@@ -1,5 +1,6 @@
 // 경로선 색(노랑=머무름, 파랑=이동)은 지도 위에서 뜻을 나타내는 색이라
 // 라이트·다크 어느 쪽에서도 같습니다. 테마를 따라가면 오히려 뜻이 흐려집니다
+import i18n from '@/i18n';
 import { colors } from '@/theme';
 import type { JourneyDay, LatLng } from '@/types/models';
 import type { MapPolylineItem } from '@/features/map/AppMapView';
@@ -22,8 +23,8 @@ export function allRouteCoordinates(journey: JourneyDay): LatLng[] {
 export function formatDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = Math.round(minutes % 60);
-  if (h === 0) return `${m}분`;
-  return m === 0 ? `${h}시간` : `${h}시간 ${m}분`;
+  if (h === 0) return i18n.t('map.durationMinutes', { minutes: m });
+  return m === 0 ? i18n.t('map.durationHours', { hours: h }) : i18n.t('map.durationHoursMinutes', { hours: h, minutes: m });
 }
 
 export function minutesSince(iso: string, until = Date.now()): number {

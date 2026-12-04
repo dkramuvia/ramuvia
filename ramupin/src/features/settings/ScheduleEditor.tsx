@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Speech from 'expo-speech';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
@@ -7,6 +6,8 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleShee
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, Button, Switch, TimeWheels } from '@/components/ui';
+import { ToastHost } from '@/components/ui/ToastHost';
+import { speakTitleBody } from '@/features/notifications/dataOnlyPush';
 import { makeStyles, radius, typography, useColors } from '@/theme';
 import type { ScheduledMessage } from '@/types/models';
 import { formatDate } from '@/utils/time';
@@ -18,6 +19,8 @@ interface ScheduleEditorProps {
   initial: Draft | null;
   onCancel: () => void;
   onSave: (draft: Draft) => void;
+  /** 저장 중이면 버튼을 잠급니다 (두 번 눌러 두 번 저장되지 않게) */
+  saving?: boolean;
 }
 
 /**
@@ -25,7 +28,7 @@ interface ScheduleEditorProps {
  * 날짜·시간 선택기는 네이티브 모듈 없이 JS 로 구성 (재빌드 불필요)
  * WBS 4.2·8.2: TTS 로 읽어주기, 미리 듣기
  */
-export function ScheduleEditor({ visible, initial, onCancel, onSave }: ScheduleEditorProps) {
+export function ScheduleEditor({ visible, initial, onCancel, onSave, saving }: ScheduleEditorProps) {
   const styles = useStyles();
   const colors = useColors();
   const { t } = useTranslation();
@@ -52,7 +55,9 @@ export function ScheduleEditor({ visible, initial, onCancel, onSave }: ScheduleE
   };
 
   // 매일 반복은 날짜가 없습니다. 오늘 시각이 지났으면 서버가 내일부터 보냅니다
-  const canSave = title.trim() && body.trim() && (daily || date.getTime() > Date.now());
+  const hasText = !!title.trim() && !!body.trim();
+  const inFuture = daily || date.getTime() > Date.now();
+  const canSave = hasText && inFuture && !saving;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} statusBarTranslucent>
@@ -119,7 +124,7 @@ export function ScheduleEditor({ visible, initial, onCancel, onSave }: ScheduleE
                 accessibilityRole="button"
                 accessibilityLabel={t('scheduled.preview')}
                 disabled={!body.trim()}
-                onPress={() => Speech.speak(`${title}. ${body}`, { language: 'ko-KR' })}
+                onPress={() => speakTitleBody(title, body)}
                 style={styles.preview}
               >
                 <Ionicons name="volume-high" size={18} color={colors.primary} />
@@ -137,6 +142,8 @@ export function ScheduleEditor({ visible, initial, onCancel, onSave }: ScheduleE
             <Button
               label={t('scheduled.save')}
               disabled={!canSave}
+              // 왜 저장이 안 되는지 알려 줍니다. 시각이 지난 메시지를 고칠 때 아무 반응이 없었습니다 (12-04 A32 리포트 E-05)
+              disabledHint={saving ? undefined : !hasText ? t('scheduled.needText') : !inFuture ? t('scheduled.pastTime') : undefined}
               onPress={() =>
                 initial && onSave({ ...initial, title: title.trim(), body: body.trim(), scheduledAt: date.toISOString(), tts, repeat: daily ? 'daily' : 'none' })
               }
@@ -145,6 +152,8 @@ export function ScheduleEditor({ visible, initial, onCancel, onSave }: ScheduleE
           </View>
         </View>
       </KeyboardAvoidingView>
+      {/* 안드로이드 Modal 은 따로 뜬 창이라 앱 아래의 ToastHost 가 가려집니다. 저장 실패 이유가 보이게 여기에도 둡니다 */}
+      <ToastHost />
     </Modal>
   );
 }
@@ -159,11 +168,11 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
-
 function Calendar({ value, onChange }: { value: Date; onChange: (date: Date) => void }) {
   const styles = useStyles();
   const colors = useColors();
+  const { t } = useTranslation();
+  const WEEK = t('scheduled.weekdays', { returnObjects: true }) as string[];
   const [month, setMonth] = useState(new Date(value.getFullYear(), value.getMonth(), 1));
   const today = new Date();
   today.setHours(0, 0, 0, 0);

@@ -32,6 +32,8 @@ export interface MapMarkerItem {
    */
   trackKey?: string;
   onPress?: () => void;
+  /** 화면 읽기에서 읽을 이름 (친구 마커 = 닉네임). 없으면 그림 이름이 읽혔습니다 (12-04 A32 리포트 12) */
+  accessibilityLabel?: string;
   zIndex?: number;
   /**
    * 이 마커는 **움직이는 그림 하나**입니다 (발자국). `children` 대신 씁니다.

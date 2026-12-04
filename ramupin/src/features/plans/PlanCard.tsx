@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useTranslation } from 'react-i18next';
 import { Image, Pressable, View } from 'react-native';
 
 import { priceText, type PlanDisplay } from './planCatalog';
@@ -25,15 +26,16 @@ interface PlanCardProps {
  */
 export function PlanCard({ plan, yearly, width, actionLabel, actionDisabled, onAction, price }: PlanCardProps) {
   const styles = useStyles();
+  const { t } = useTranslation();
   const ink = plan.light ? '#1D2127' : '#FFFFFF';
   const sub = plan.light ? '#464D53' : 'rgba(255,255,255,0.9)';
-  const tag = plan.id === 'platinum' ? '인기' : plan.id === 'trinity' ? '프리미엄' : null;
+  const tag = plan.id === 'platinum' ? t('plans.tagPopular') : plan.id === 'trinity' ? t('plans.tagPremium') : null;
   return (
     <View style={[styles.frame, { width, backgroundColor: plan.frame }]}>
       <LinearGradient colors={plan.colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.card}>
         <View style={styles.titleRow}>
           <AppText variant="body1Bold" color={ink} style={styles.flex}>
-            {`${plan.name} (${plan.englishName})`}
+            {t('plans.cardTitle', { name: plan.name, english: plan.englishName })}
           </AppText>
           {tag ? (
             <View style={styles.tag}>
@@ -49,7 +51,7 @@ export function PlanCard({ plan, yearly, width, actionLabel, actionDisabled, onA
               {price ?? priceText(plan, yearly)}
             </AppText>
             <AppText variant="caption" color={sub}>
-              {plan.free ? (plan.note ?? '') : yearly ? '1년 단위 결제' : '매월 결제'}
+              {plan.free ? (plan.note ?? '') : yearly ? t('plans.billedYearly') : t('plans.billedMonthly')}
             </AppText>
           </View>
           <Image source={plan.mark} style={styles.mark} resizeMode="contain" accessibilityIgnoresInvertColors />

@@ -82,7 +82,10 @@ function MenuAction({ icon, label, onPress }: { icon: 'location' | 'locate' | 'i
       <View style={styles.menuIcon}>
         <Ionicons name={icon} size={24} color={colors.white} />
       </View>
-      <AppText variant="label2">{label}</AppText>
+      {/* 영어 문구가 길면 화면 밖으로 나갔습니다. 폭을 정해 두 줄까지 (12-04 A32 리포트 E-07) */}
+      <AppText variant="label2" align="center" numberOfLines={2} style={styles.menuLabel}>
+        {label}
+      </AppText>
     </Pressable>
   );
 }
@@ -106,6 +109,7 @@ const useStyles = makeStyles((colors) => ({
     shadowOffset: { width: 0, height: 4 },
   },
   menuAction: { alignItems: 'center', gap: 10 },
+  menuLabel: { maxWidth: 96 },
   menuIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   bar: {
     minHeight: 54,

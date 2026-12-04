@@ -160,6 +160,7 @@ export default function ScheduledMessagesScreen() {
         initial={draft}
         onCancel={() => setDraft(null)}
         onSave={(value) => save.mutate(value, { onSuccess: () => setDraft(null) })}
+        saving={save.isPending}
       />
       <Popup
         visible={!!deleting}

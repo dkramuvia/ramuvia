@@ -156,7 +156,7 @@ export default function JourneyScreen() {
                     <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
                   </View>
                   <AppText variant="label1" color={colors.textSecondary}>
-                    {`오늘 ${timeText(journey.stops[0].arrivedAt)} - ${lastStop ? timeText(lastStop.arrivedAt) : ''}`}
+                    {t('journey.todayRange', { from: timeText(journey.stops[0].arrivedAt), to: lastStop ? timeText(lastStop.arrivedAt) : '' })}
                   </AppText>
                   <View style={styles.distance}>
                     <Image source={PLACE_PIN} style={styles.pin} />

@@ -61,9 +61,12 @@ export const ANOMALY_RULES = {
     { stage: '48h', afterMinutes: 48 * 60 },
   ] satisfies AnomalyStage[],
 
-  /** 신호가 끊긴 시간 */
+  /**
+   * 신호가 끊긴 시간. 12-04 이동수신 보고서 문제 2: 3~5시간 끊겨도 보호자가 몰랐습니다 → 1시간 단계를 더합니다
+   */
   noSignal: [
     { stage: '30m', afterMinutes: 30 },
+    { stage: '1h', afterMinutes: 60 },
     { stage: '3h', afterMinutes: 3 * 60 },
     { stage: '12h', afterMinutes: 12 * 60 },
     { stage: '24h', afterMinutes: 24 * 60 },

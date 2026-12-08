@@ -38,7 +38,8 @@ interface FriendRowProps {
 export function FriendRow({ friend, onPress, tag, selected, checkColor, action }: FriendRowProps) {
   const colors = useColors();
   const selectable = selected !== undefined;
-  // 5분 넘게 소식이 없는 친구는 배터리가 지금 값이 아닙니다. 마지막으로 받은 때를 보여 주고 흐리게 (대표 리포트 80)
+  // 5분 넘게 소식이 없는 친구는 배터리가 지금 값이 아닙니다. 마지막으로 받은 때를 보여 줍니다 (대표 리포트 80).
+  // 12-07 대표: 흐리게 하면 로그아웃한 것처럼 보였습니다 — 흐리게 하지 않고 'N분 전'·주황 '위치 오래됨' 글자로만 알립니다
   const stale = !selectable && friend.isOnline === false && !!friend.location?.updatedAt;
   // 30분 넘게 지난 위치는 주황 '위치 오래됨' 으로 (12-04 이동수신 보고서 문제 6)
   const outdated = stale && isLocationOutdated(friend.location?.updatedAt);
@@ -61,7 +62,7 @@ export function FriendRow({ friend, onPress, tag, selected, checkColor, action }
       {selectable ? (
         <CheckCircle checked={selected} color={checkColor} />
       ) : (
-        <View style={[styles.right, stale && styles.stale]}>
+        <View style={styles.right}>
           {friend.myShareLevel ? <ShareLevelIcon level={friend.myShareLevel} /> : null}
           {friend.batteryLevel != null ? <BatteryBadge level={friend.batteryLevel} /> : null}
           {action}
@@ -85,5 +86,4 @@ const styles = StyleSheet.create({
   left: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   name: { flexShrink: 1 },
   right: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  stale: { opacity: 0.45 },
 });

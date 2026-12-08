@@ -658,7 +658,9 @@
     "last7": "Last 7 Days",
     "last30": "Last 30 Days",
     "showOnMap": "View on Map",
-    "noPlaces": "No places visited during this period."
+    "noPlaces": "No places visited during this period.",
+    "scheduledMessage": "Scheduled message",
+    "notice": "Notification"
   },
   "journey": {
     "myTitle": "My Recent Journeys",
@@ -921,6 +923,8 @@
     "limitReachedUpgrade": "You can save up to {{limit}} locations. Upgrade to Premium to save more.",
     "expandPanel": "Expand list",
     "collapsePanel": "Collapse list",
+    "expandSettings": "Show settings",
+    "collapseSettings": "Hide settings",
     "needName": "Please enter a location name",
     "needAddress": "Please select a location on the map",
     "menu": "Menu"

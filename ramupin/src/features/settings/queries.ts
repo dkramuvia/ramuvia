@@ -133,11 +133,36 @@ export function useSaveScheduledMessage() {
     },
   });
 }
+/**
+ * 예약 메시지 지우기.
+ *
+ * 대표 리포트(12-07): 확인 창에서 삭제를 눌러도 남아 있을 때가 있었습니다.
+ * 예전에는 목록을 다시 받아 올 때까지 창이 열려 있어 한 번 더 누르기 쉬웠고, 두 번째 요청은 이미 지워져 404 가
+ * 났습니다. 이때 react-query 는 마지막 mutate 의 콜백만 부르므로 창을 닫는 콜백이 불리지 않았고, 실패도 조용히
+ * 넘어가 아무 반응이 없어 보였습니다. 이제 목록에서 바로 빼고(실패하면 되돌림), 이미 없으면(404) 지워진 것으로 봅니다
+ */
 export function useRemoveScheduledMessage() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: scheduledMessagesApi.remove,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.scheduled }),
+    mutationFn: async (id: string) => {
+      try {
+        await scheduledMessagesApi.remove(id);
+      } catch (error) {
+        if (serverCode(error) === 'SCHEDULED_MESSAGE_NOT_FOUND') return;
+        throw error;
+      }
+    },
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: keys.scheduled });
+      const previous = queryClient.getQueryData<ScheduledMessage[]>(keys.scheduled);
+      if (previous) queryClient.setQueryData<ScheduledMessage[]>(keys.scheduled, previous.filter((m) => m.id !== id));
+      return { previous };
+    },
+    onError: (error, _id, context) => {
+      if (context?.previous) queryClient.setQueryData(keys.scheduled, context.previous);
+      showToast(serverMessage(error) ?? i18n.t('common.requestFailed'));
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.scheduled }),
   });
 }
 

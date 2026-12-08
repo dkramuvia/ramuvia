@@ -658,7 +658,9 @@
     "last7": "최근 7일",
     "last30": "최근 30일",
     "showOnMap": "지도에서 보기",
-    "noPlaces": "이 기간에 머문 곳이 없어요."
+    "noPlaces": "이 기간에 머문 곳이 없어요.",
+    "scheduledMessage": "받은 예약 메시지",
+    "notice": "알림"
   },
   "journey": {
     "myTitle": "나의 최근 여정",
@@ -921,6 +923,8 @@
     "limitReachedUpgrade": "장소는 {{limit}}개까지 저장할 수 있어요. 프리미엄으로 바꾸면 더 저장할 수 있어요.",
     "expandPanel": "목록 펼치기",
     "collapsePanel": "목록 접기",
+    "expandSettings": "설정 펼치기",
+    "collapseSettings": "설정 접기",
     "needName": "장소 이름을 입력해 주세요",
     "needAddress": "지도에서 위치를 골라 주세요",
     "menu": "메뉴"

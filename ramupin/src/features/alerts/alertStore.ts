@@ -14,7 +14,8 @@ export type AlertPopupPayload =
   | { kind: 'sos'; sosId?: string; name: string; avatarUrl?: string; place: SharedPlace; sentAt: string; hasVoice: boolean; altitude?: number; phone?: string; status?: 'sent' | 'resolved' | 'cancelled'; endedAt?: string }
   | { kind: 'dangerZone'; zoneName: string; place: SharedPlace }
   // null = 모름 (히스토리에서 다시 열 때 값이 없는 경우. 화면에는 '정보 없음')
-  | { kind: 'gpsLost'; name: string; place: SharedPlace | null; lastSeenAt: string }
+  // asOf: 히스토리에서 다시 열 때 그 알림 시각. 끊긴 시간을 지금이 아니라 그때 기준으로 보여 줍니다
+  | { kind: 'gpsLost'; name: string; place: SharedPlace | null; lastSeenAt: string; asOf?: string }
   | { kind: 'batteryLow'; name: string; level: number | null; minutesLeft: number | null }
   | { kind: 'noMovement'; name: string; hours: number | null }
   | { kind: 'speeding'; speedKmh: number };

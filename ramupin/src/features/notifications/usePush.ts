@@ -131,7 +131,8 @@ function saveToInbox(content: Notifications.NotificationContent) {
       category: kind.category,
       message,
       createdAt: new Date().toISOString(),
-      payload: data,
+      // 히스토리에서 눌렀을 때 제목·내용을 따로 보여 주려고 함께 남깁니다 (받은 예약 메시지, 대표 리포트 12-07)
+      payload: { ...data, title: content.title ?? undefined, body: content.body ?? undefined },
     });
     queryClient.invalidateQueries({ queryKey: ['history'] });
   } catch (error) {

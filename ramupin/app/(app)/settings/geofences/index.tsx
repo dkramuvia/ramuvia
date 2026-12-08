@@ -2,12 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, BottomNav, Button, Header, Popup } from '@/components/ui';
 import { AppMapView, type AppMapViewHandle, type MapCircleItem, type MapMarkerItem } from '@/features/map/AppMapView';
 import { PlacePin } from '@/features/map/PlacePin';
+import { describePlaceReadable, isCoordinateText } from '@/features/location/address';
 import { zoneDraft } from '@/features/geofence/zoneDraft';
 import { usePlan } from '@/features/policy/usePlan';
 import { useGeofences, useRemoveGeofence, useSaveGeofence } from '@/features/settings/queries';
@@ -50,6 +51,20 @@ export default function GeofencesScreen() {
   const [deleting, setDeleting] = useState<Geofence | null>(null);
   /** 대표 리포트 19: 아래 패널을 내려 지도를 넓게 볼 수 있게 */
   const [collapsed, setCollapsed] = useState(false);
+  /**
+   * 손잡이·등록 개수 줄을 위아래로 밀어도 패널이 펼쳐지고 접힙니다 (12-07 대표: 눌러야만 열리고 끌리지 않음).
+   * 아래로 밀면 접고, 위로 밀면 펼칩니다. 누르기는 그대로 전환
+   */
+  const [panelSwipe] = useState(() =>
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderRelease: (_e, g) => {
+        if (g.dy > 24 || g.vy > 0.5) setCollapsed(true);
+        else if (g.dy < -24 || g.vy < -0.5) setCollapsed(false);
+      },
+      onPanResponderTerminationRequest: () => false,
+    }),
+  );
 
   // 등록된 안심존이 모두 보이게 한 번 맞춤
   const fitted = useRef(false);
@@ -151,6 +166,7 @@ export default function GeofencesScreen() {
       </View>
 
       <View style={[styles.sheet, !collapsed && styles.sheetOpen]}>
+        <View {...panelSwipe.panHandlers}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t(collapsed ? 'geofence.expandPanel' : 'geofence.collapsePanel')}
@@ -165,6 +181,7 @@ export default function GeofencesScreen() {
             {t('geofence.registered', { count: geofences.length })}
           </AppText>
         </Pressable>
+        </View>
         {collapsed ? null : (
         <>
         <ScrollView
@@ -195,9 +212,7 @@ export default function GeofencesScreen() {
                 </Pressable>
               </View>
               <View style={styles.addressBox}>
-                <AppText variant="label1" color={colors.textSecondary} numberOfLines={1}>
-                  {g.address}
-                </AppText>
+                <ZoneAddress zone={g} />
               </View>
               {menuId === g.id ? (
                 <View style={styles.menu} onLayout={(e) => revealMenu(g.id, e.nativeEvent.layout.y, e.nativeEvent.layout.height)}>
@@ -258,6 +273,34 @@ export default function GeofencesScreen() {
         onConfirm={() => deleting && remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
       />
     </View>
+  );
+}
+
+/**
+ * 장소 주소. 예전에 주소를 못 찾아 좌표 글자로 저장된 곳은 다시 찾아 주소로 보입니다 (12-07 대표: 좌표가 숫자로 보임).
+ * 다시 찾아도 없으면 저장된 그대로(좌표)
+ */
+function ZoneAddress({ zone }: { zone: Geofence }) {
+  const colors = useColors();
+  // 다시 찾은 주소와, 그때 저장돼 있던 주소 (저장된 주소가 바뀌면 다시 찾은 것은 버림)
+  const [found, setFound] = useState<{ from: string; address: string } | null>(null);
+  const { latitude, longitude } = zone.center;
+  const text = found && found.from === zone.address ? found.address : zone.address;
+  useEffect(() => {
+    if (!isCoordinateText(zone.address)) return;
+    let cancelled = false;
+    const from = zone.address;
+    void describePlaceReadable({ latitude, longitude }, () => cancelled).then((p) => {
+      if (!cancelled && p && !isCoordinateText(p.address)) setFound({ from, address: p.address });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [zone.address, latitude, longitude]);
+  return (
+    <AppText variant="label1" color={colors.textSecondary} numberOfLines={1}>
+      {text}
+    </AppText>
   );
 }
 

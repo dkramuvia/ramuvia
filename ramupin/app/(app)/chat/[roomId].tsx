@@ -176,7 +176,7 @@ export default function ChatRoomScreen() {
                     label={t('chat.addPeople')}
                     onPress={() => router.push({ pathname: '/groups/create', params: { groupId: roomId } })}
                   />
-                  <IntroAction icon="paper-plane-outline" label={t('chat.share')} onPress={inviteLink} />
+                  {/* '공유' 는 초대 링크와 같은 일을 해서 숨깁니다 (대표 리포트 12-07: 초대 링크만 남김) */}
                 </View>
               </View>
             ) : null

@@ -11,6 +11,7 @@ import { speakTitleBody } from '@/features/notifications/dataOnlyPush';
 import { makeStyles, radius, typography, useColors } from '@/theme';
 import type { ScheduledMessage } from '@/types/models';
 import { formatDate } from '@/utils/time';
+import { useKeyboardPadding } from '@/utils/useKeyboardPadding';
 
 type Draft = Omit<ScheduledMessage, 'id'> & { id?: string };
 
@@ -38,6 +39,19 @@ export function ScheduleEditor({ visible, initial, onCancel, onSave, saving }: S
   const [date, setDate] = useState(new Date());
   const [tts, setTts] = useState(true);
   const [daily, setDaily] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const [bodyFocused, setBodyFocused] = useState(false);
+  // 대표 리포트(12-07): 안드로이드에서 내용 칸을 누르면 키보드가 칸을 덮어 글자가 안 보였습니다.
+  // 화면 끝까지 그리는 모드(edge-to-edge)와 Modal 에서는 창이 줄어들지 않아, 키보드 높이만큼 직접 띄웁니다
+  const keyboard = useKeyboardPadding();
+  const androidKeyboard = Platform.OS === 'android' ? keyboard : 0;
+
+  // 내용 칸은 아래쪽에 있어, 키보드가 올라오면 끝까지 내려 칸이 보이게 합니다
+  useEffect(() => {
+    if (!bodyFocused || keyboard <= 0) return;
+    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+    return () => clearTimeout(timer);
+  }, [bodyFocused, keyboard]);
 
   useEffect(() => {
     if (!initial) return;
@@ -61,10 +75,10 @@ export function ScheduleEditor({ visible, initial, onCancel, onSave, saving }: S
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} statusBarTranslucent>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.backdrop, androidKeyboard > 0 && { paddingBottom: androidKeyboard }]}>
         <View style={styles.sheet}>
           {/* 내용이 길면 이 부분만 스크롤하고 저장·취소 버튼은 늘 보이게 */}
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+          <ScrollView ref={scrollRef} style={styles.scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             <Field label={t('scheduled.title')}>
               <TextInput value={title} onChangeText={setTitle} maxLength={20} style={styles.input} placeholderTextColor={colors.textPlaceholder} />
             </Field>
@@ -108,6 +122,8 @@ export function ScheduleEditor({ visible, initial, onCancel, onSave, saving }: S
               <TextInput
                 value={body}
                 onChangeText={setBody}
+                onFocus={() => setBodyFocused(true)}
+                onBlur={() => setBodyFocused(false)}
                 maxLength={200}
                 multiline
                 textAlignVertical="top"
@@ -137,7 +153,7 @@ export function ScheduleEditor({ visible, initial, onCancel, onSave, saving }: S
           </ScrollView>
 
           {/* 화면 끝까지 그리는 안드로이드(edge-to-edge)에서 버튼이 하단 탐색 막대에 가려졌습니다 */}
-          <View style={[styles.buttons, { paddingBottom: 16 + insets.bottom }]}>
+          <View style={[styles.buttons, { paddingBottom: 16 + (androidKeyboard > 0 ? 0 : insets.bottom) }]}>
             <Button label={t('scheduled.cancel')} variant="white" onPress={onCancel} style={[styles.flex, styles.cancel]} />
             <Button
               label={t('scheduled.save')}
@@ -238,7 +254,7 @@ function Calendar({ value, onChange }: { value: Date; onChange: (date: Date) => 
 
 const useStyles = makeStyles((colors) => ({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
-  sheet: { maxHeight: '92%', borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: colors.popup },
+  sheet: { maxHeight: '92%', flexShrink: 1, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: colors.popup },
   scroll: { flexShrink: 1 },
   body: { padding: 20, gap: 16 },
   flex: { flex: 1 },

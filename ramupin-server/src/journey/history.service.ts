@@ -25,7 +25,7 @@ export interface HistoryEvent {
    * 눌렀을 때 상세를 실제 값으로 채우는 데 씁니다 (대표 리포트 4차: 상세 화면이 늘 예시 '지원님'이었음).
    * userId·nickname = 알림의 주인공, sosId·status = SOS, track·stage = 이상징후
    */
-  detail?: { userId?: string; nickname?: string; sosId?: string; status?: string; track?: string; stage?: string };
+  detail?: { userId?: string; nickname?: string; sosId?: string; status?: string; track?: string; stage?: string; title?: string; body?: string };
 }
 
 /** 한 번에 주는 최대 건수. 기기에 남은 것과 합치므로 넉넉하면 됩니다 */
@@ -141,6 +141,8 @@ export class HistoryService {
         // 앱 usePush saveToInbox 와 같은 모양 (제목 · 내용)
         message: r.body.includes(r.title) ? r.body : `${r.title} · ${r.body}`,
         createdAt: at.toISOString(),
+        // 히스토리에서 눌렀을 때 제목·내용을 따로 보여 줍니다 (대표 리포트 12-07: 눌러도 내용이 안 보였음)
+        detail: { title: r.title, body: r.body },
       };
     });
   }

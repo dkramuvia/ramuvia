@@ -2,12 +2,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Animated, Keyboard, KeyboardAvoidingView, PanResponder, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText, Button, Popup, Switch, TextField } from '@/components/ui';
-import { describePlace, searchPlace } from '@/features/location/address';
+import { describePlaceReadable, isCoordinateText, searchPlace } from '@/features/location/address';
 import { useAreaName } from '@/features/location/useAreaName';
 import { useMyLocation } from '@/features/location/useMyLocation';
 import { AppMapView, type AppMapViewHandle } from '@/features/map/AppMapView';
@@ -26,8 +26,12 @@ const FALLBACK_CENTER: LatLng = { latitude: 37.4979, longitude: 127.0276 };
 const DEFAULT_RADIUS = 300;
 const KINDS: GeofenceKind[] = ['home', 'work', 'school', 'hospital', 'other'];
 const NAME_MAX = 10;
-/** 아래 시트가 가리는 높이. 지도 가운데(핀)를 시트 위 빈 곳의 가운데로 맞춥니다 */
-const SHEET_SPACE = 440;
+/** 접힌 시트가 가리는 높이 (재기 전 첫 값). 지도 가운데(핀)를 접힌 시트 위 빈 곳의 가운데로 맞춥니다 */
+const COMPACT_SPACE_GUESS = 200;
+/** 손잡이를 이만큼(px) 넘게 끌어야 끄는 것으로 봅니다. 그보다 작으면 누르기(펼침/접힘 전환) */
+const DRAG_START_PX = 6;
+/** 이보다 빠르게 튕기면 거리와 상관없이 그 방향으로 */
+const FLING_VELOCITY = 0.5;
 
 /**
  * 피그마: 지오펜스 등록 (125:58756 / 이름 입력 125:58789 / 추가됨 125:58855)
@@ -55,7 +59,7 @@ export default function GeofenceEditScreen() {
   const save = useSaveGeofence();
   const mapRef = useRef<AppMapViewHandle>(null);
   const { location } = useMyLocation();
-  const { limit } = usePlan();
+  const { limit, policy } = usePlan();
   const placeLimit = limit('placeLimit');
   // 알림을 켤 수 있는 장소 수. 0 이면 이 등급에서는 진입·이탈 알림을 쓸 수 없습니다 (서버도 같은 값으로 막습니다)
   const alertLimit = limit('geofenceAlertLimit');
@@ -121,16 +125,31 @@ export default function GeofenceEditScreen() {
 
   useEffect(() => {
     if (!center) return;
-    if (existing && !moved.current && existing.address) {
+    // 예전에 주소를 못 찾아 좌표로 저장된 곳은 다시 찾아 봅니다 (12-07 대표: 좌표가 숫자로 보임)
+    if (existing && !moved.current && existing.address && !isCoordinateText(existing.address)) {
       setAddress(existing.address);
       return;
     }
     let cancelled = false;
-    describePlace(center).then((p) => !cancelled && setAddress(p.address));
+    void describePlaceReadable(center, () => cancelled).then((p) => {
+      if (!cancelled && p) setAddress(p.address);
+    });
     return () => {
       cancelled = true;
     };
   }, [center, existing]);
+
+  /**
+   * 종류 칩(집·직장·학교·병원)을 누르면 이름에도 넣습니다 (12-07 대표: 이름 칩을 눌러도 이름이 안 들어감).
+   * 직접 쓴 이름은 지우지 않습니다 — 비어 있거나 다른 칩이 넣은 이름일 때만 바꿉니다. '기타' 는 이름이 아니라 비웁니다
+   */
+  const kindLabels = KINDS.map((k) => t(`geofence.kind.${k}`));
+  const onKind = (k: GeofenceKind) => {
+    setKind(k);
+    const current = name.trim();
+    if (current && !kindLabels.includes(current)) return;
+    setName(k === 'other' ? '' : t(`geofence.kind.${k}`).slice(0, NAME_MAX));
+  };
 
   const onSearch = async () => {
     Keyboard.dismiss();
@@ -175,20 +194,99 @@ export default function GeofenceEditScreen() {
     if (overlap) showToast(t('geofence.overlap', { name: overlap.name }));
   };
 
-  const onSave = () => {
-    const next = draft();
-    if (!next) return;
-    warnOverlap();
-    save.mutate(next, { onSuccess: () => setAdded({ name: next.name, address: next.address }) });
+  /**
+   * 한도에 걸렸는데 저장을 빠르게 여러 번 누르면 하나가 들어갔습니다 (12-07 대표).
+   * isPending 은 다음 그리기 때에야 버튼을 끄므로, 그 사이 누른 것도 막도록 누른 순간 ref 로 막습니다.
+   * 저장되면 팝업을 닫고 나갈 때까지 다시 보내지 않습니다. 한도는 서버도 줄을 세워 다시 확인합니다
+   */
+  const submitting = useRef(false);
+  /** 새 장소인데 이미 한도만큼 있으면 보내지 않습니다 (정책을 받았을 때만 — 못 받았으면 서버 판단에 맡김) */
+  const overLimit = () => {
+    if (existing || !policy || geofences.length < placeLimit) return false;
+    showToast(t('geofence.limitReachedUpgrade', { limit: placeLimit }));
+    return true;
   };
 
-  const onNext = () => {
+  const onSave = () => {
+    if (submitting.current) return;
     const next = draft();
-    if (!next) return;
+    if (!next || overLimit()) return;
+    submitting.current = true;
+    warnOverlap();
+    save.mutate(next, {
+      onSuccess: () => setAdded({ name: next.name, address: next.address }),
+      onError: () => {
+        submitting.current = false;
+      },
+    });
+  };
+
+  // [다음] 을 빠르게 두 번 누르면 알림 화면이 두 겹 열려, 두 화면에서 각각 저장될 수 있었습니다
+  const lastNext = useRef(0);
+  const onNext = () => {
+    if (Date.now() - lastNext.current < 1000) return;
+    const next = draft();
+    if (!next || overLimit()) return;
+    lastNext.current = Date.now();
     warnOverlap();
     zoneDraft.set(next);
     router.push('/settings/geofences/alerts');
   };
+
+  /**
+   * 아래 시트를 끌어 올리고 내립니다 (12-07 대표: 시트가 눌러야만 열리고 끌리지 않아 지도를 볼 수 없음).
+   * 처음에는 주소와 저장 버튼만 보이게 접어 두어 지도를 넓게 보이고, 위로 올리면 이름·종류·반경·알림 설정이 나옵니다.
+   * 손잡이·주소 줄을 위아래로 끌면 따라오고, 놓으면 가까운 쪽(빠르게 튕기면 그 방향)으로 붙습니다. 누르면 전환.
+   * 설정 영역 높이만큼 아래로 밀어 버튼 뒤(화면 밖)로 숨기는 방식이라, 움직임은 네이티브에서 돌아갑니다.
+   */
+  const [expanded, setExpanded] = useState(false);
+  const [detailsH, setDetailsH] = useState(0);
+  const [headerH, setHeaderH] = useState(0);
+  const [footerH, setFooterH] = useState(0);
+  // 0 = 접힘, 1 = 펼침
+  const [progress] = useState(() => new Animated.Value(0));
+  const progressNow = useRef(0);
+  useEffect(() => {
+    const sub = progress.addListener(({ value }) => (progressNow.current = value));
+    return () => progress.removeListener(sub);
+  }, [progress]);
+  const snapSheet = (open: boolean) => {
+    setExpanded(open);
+    if (!open) Keyboard.dismiss();
+    Animated.spring(progress, { toValue: open ? 1 : 0, useNativeDriver: true, bounciness: 0, speed: 16 }).start();
+  };
+  // PanResponder 는 한 번만 만들어지므로 최신 값은 ref 로 봅니다
+  const sheetDrag = useRef({ detailsH, snapSheet });
+  useEffect(() => {
+    sheetDrag.current = { detailsH, snapSheet };
+  });
+  const dragStart = useRef(0);
+  const [panResponder] = useState(() =>
+    PanResponder.create({
+      // 손잡이 안의 누르기(Pressable)는 살리고, 위아래로 끌 때만 가져옵니다
+      onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dy) > DRAG_START_PX && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderGrant: () => {
+        dragStart.current = progressNow.current;
+        // 움직이던 중이면 멈춘 자리에서 이어 끕니다
+        progress.stopAnimation((value) => (dragStart.current = value));
+      },
+      onPanResponderMove: (_e, g) => {
+        const h = sheetDrag.current.detailsH;
+        if (h <= 0) return;
+        progress.setValue(Math.min(1, Math.max(0, dragStart.current - g.dy / h)));
+      },
+      onPanResponderRelease: (_e, g) => {
+        const open = g.vy < -FLING_VELOCITY ? true : g.vy > FLING_VELOCITY ? false : progressNow.current > 0.5;
+        sheetDrag.current.snapSheet(open);
+      },
+      onPanResponderTerminate: () => sheetDrag.current.snapSheet(progressNow.current > 0.5),
+      // 끄는 도중 지도가 가져가지 못하게
+      onPanResponderTerminationRequest: () => false,
+    }),
+  );
+  const sheetShift = progress.interpolate({ inputRange: [0, 1], outputRange: [detailsH, 0] });
+  // 지도·핀은 접힌 시트 위 빈 곳을 기준으로 둡니다 (펼쳐도 지도 가운데가 바뀌어 장소가 옮겨지지 않게)
+  const compactSpace = headerH && footerH ? headerH + footerH : COMPACT_SPACE_GUESS;
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -200,11 +298,11 @@ export default function GeofenceEditScreen() {
         onUserGesture={() => {
           moved.current = true;
         }}
-        padding={{ top: 0, right: 0, bottom: SHEET_SPACE, left: 0 }}
+        padding={{ top: 0, right: 0, bottom: compactSpace, left: 0 }}
         // 반경을 지도에 바로 보여 줍니다 (4.16 안심존 원형 범위)
         circles={center ? [{ id: 'draft', center, radiusM, fillColor: 'rgba(124,109,103,0.18)', strokeColor: 'rgba(124,109,103,0.6)' }] : []}
       />
-      <View style={styles.pinWrap} pointerEvents="none">
+      <View style={[styles.pinWrap, { paddingBottom: compactSpace }]} pointerEvents="none">
         <View style={styles.pin}>
           <PlacePin label={name.trim() || t('geofence.name')} />
         </View>
@@ -241,63 +339,93 @@ export default function GeofenceEditScreen() {
         </View>
       </SafeAreaView>
 
-      <SafeAreaView edges={['bottom']} style={styles.sheet}>
-        <View style={styles.grabber} />
-        <View style={styles.addressBlock}>
-          <AppText variant="title4">{t('geofence.address')}</AppText>
-          <AppText variant="label1">{address || t('placePicker.finding')}</AppText>
-        </View>
-        <TextField
-          label={t('geofence.name')}
-          placeholder={t('geofence.namePlaceholder')}
-          value={name}
-          onChangeText={setName}
-          maxLength={NAME_MAX}
-          showCount
-        />
-        <View style={styles.kindRow}>
-          {KINDS.map((k) => (
-            <Pressable key={k} accessibilityRole="radio" accessibilityState={{ selected: kind === k }} onPress={() => setKind(k)} style={[styles.kindChip, kind === k && styles.kindChipOn]}>
-              <AppText variant="label2" color={kind === k ? colors.white : colors.textSecondary}>
-                {t(`geofence.kind.${k}`)}
+      <View style={styles.sheet} pointerEvents="box-none">
+        <Animated.View
+          style={[styles.sheetBody, { opacity: detailsH ? 1 : 0, transform: [{ translateY: sheetShift }] }]}
+        >
+          <View {...panResponder.panHandlers} onLayout={(e) => setHeaderH(e.nativeEvent.layout.height)} style={styles.sheetHeader}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(expanded ? 'geofence.collapseSettings' : 'geofence.expandSettings')}
+              accessibilityState={{ expanded }}
+              onPress={() => snapSheet(!expanded)}
+              hitSlop={8}
+              style={styles.grabberHit}
+            >
+              <View style={styles.grabber} />
+            </Pressable>
+            <Pressable onPress={() => snapSheet(!expanded)} style={styles.addressBlock}>
+              <AppText variant="title4">{t('geofence.address')}</AppText>
+              <AppText variant="label1" numberOfLines={2}>
+                {address || t('placePicker.finding')}
               </AppText>
             </Pressable>
-          ))}
-        </View>
-        <View>
-          <View style={styles.radiusRow}>
-            <AppText variant="label1" color={colors.textSecondary} style={styles.flex}>
-              {t('geofence.radius')}
-            </AppText>
-            <AppText variant="label1Bold">{radiusM >= 1000 ? `${radiusM / 1000}km` : `${radiusM}m`}</AppText>
           </View>
-          <RadiusSlider value={radiusM} onChange={setRadiusM} />
-        </View>
-        <View style={styles.radiusRow}>
-          <View style={styles.flex}>
-            <AppText variant="label1" color={colors.textSecondary}>
-              {t('geofence.alertToggle')}
-            </AppText>
-            <AppText variant="caption" color={colors.textTertiary}>
-              {t(alertOn ? 'geofence.alertToggleOn' : 'geofence.alertToggleOff')}
-            </AppText>
+          <View
+            onLayout={(e) => setDetailsH(e.nativeEvent.layout.height)}
+            style={styles.details}
+            // 접혀 버튼 뒤에 숨은 동안은 화면 읽기가 건너뜁니다
+            importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
+            accessibilityElementsHidden={!expanded}
+          >
+            <TextField
+              label={t('geofence.name')}
+              placeholder={t('geofence.namePlaceholder')}
+              value={name}
+              onChangeText={setName}
+              maxLength={NAME_MAX}
+              showCount
+            />
+            <View style={styles.kindRow}>
+              {KINDS.map((k) => (
+                <Pressable key={k} accessibilityRole="radio" accessibilityState={{ selected: kind === k }} onPress={() => onKind(k)} hitSlop={4} style={[styles.kindChip, kind === k && styles.kindChipOn]}>
+                  <AppText variant="label2" color={kind === k ? colors.white : colors.textSecondary}>
+                    {t(`geofence.kind.${k}`)}
+                  </AppText>
+                </Pressable>
+              ))}
+            </View>
+            <View>
+              <View style={styles.radiusRow}>
+                <AppText variant="label1" color={colors.textSecondary} style={styles.flex}>
+                  {t('geofence.radius')}
+                </AppText>
+                <AppText variant="label1Bold">{radiusM >= 1000 ? `${radiusM / 1000}km` : `${radiusM}m`}</AppText>
+              </View>
+              <RadiusSlider value={radiusM} onChange={setRadiusM} />
+            </View>
+            <View style={styles.radiusRow}>
+              <View style={styles.flex}>
+                <AppText variant="label1" color={colors.textSecondary}>
+                  {t('geofence.alertToggle')}
+                </AppText>
+                <AppText variant="caption" color={colors.textTertiary}>
+                  {t(alertOn ? 'geofence.alertToggleOn' : 'geofence.alertToggleOff')}
+                </AppText>
+              </View>
+              <Switch value={alertOn} onValueChange={changeAlert} accessibilityLabel={t('geofence.alertToggle')} />
+            </View>
+            {!existing ? (
+              <AppText variant="caption" color={colors.textTertiary} align="center">
+                {t('geofence.remainingShort', { remaining: Math.max(0, placeLimit - geofences.length) })}
+              </AppText>
+            ) : null}
           </View>
-          <Switch value={alertOn} onValueChange={changeAlert} accessibilityLabel={t('geofence.alertToggle')} />
-        </View>
-        {!existing ? (
-          <AppText variant="caption" color={colors.textTertiary} align="center">
-            {t('geofence.remainingShort', { remaining: Math.max(0, placeLimit - geofences.length) })}
-          </AppText>
-        ) : null}
-        <Button
-          label={alertOn ? t('geofence.next') : t(existing ? 'geofence.save' : 'geofence.register')}
-          variant="brownLight"
-          size="lg"
-          disabled={!name.trim() || !address || save.isPending}
-          disabledHint={save.isPending ? undefined : !name.trim() ? t('geofence.needName') : t('geofence.needAddress')}
-          onPress={alertOn ? onNext : onSave}
-        />
-      </SafeAreaView>
+        </Animated.View>
+        {/* 버튼은 시트를 접어도 늘 보이게 따로 둡니다 (접힌 설정 영역이 이 뒤로 숨음) */}
+        <SafeAreaView edges={['bottom']} style={styles.footer} onLayout={(e) => setFooterH(e.nativeEvent.layout.height)}>
+          <Button
+            label={alertOn ? t('geofence.next') : t(existing ? 'geofence.save' : 'geofence.register')}
+            variant="brownLight"
+            size="lg"
+            disabled={!name.trim() || !address || save.isPending || !!added}
+            disabledHint={save.isPending || added ? undefined : !name.trim() ? t('geofence.needName') : t('geofence.needAddress')}
+            // 이름 칸은 펼친 시트 안에 있으므로, 이름이 없어 못 누르면 펼쳐서 보여 줍니다
+            onDisabledPress={!name.trim() && !expanded ? () => snapSheet(true) : undefined}
+            onPress={alertOn ? onNext : onSave}
+          />
+        </SafeAreaView>
+      </View>
 
       <Popup
         visible={!!added}
@@ -316,7 +444,7 @@ export default function GeofenceEditScreen() {
 const useStyles = makeStyles((colors) => ({
   container: { flex: 1, backgroundColor: '#ECEAE4' },
   flex: { flex: 1 },
-  pinWrap: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingBottom: SHEET_SPACE },
+  pinWrap: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   // 핀 끝이 좌표를 가리키도록 핀 높이만큼 위로
   pin: { marginBottom: 64 },
   top: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: layout.screenPadding, gap: 16 },
@@ -332,19 +460,20 @@ const useStyles = makeStyles((colors) => ({
     backgroundColor: withAlpha(colors.background, 0.92),
   },
   searchInput: { flex: 1, ...typography.label1, color: colors.text, paddingVertical: 0 },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  sheetBody: {
     paddingHorizontal: layout.screenPadding,
-    paddingBottom: 16,
-    gap: 14,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     backgroundColor: colors.surface,
   },
-  grabber: { alignSelf: 'center', width: 58, height: 4, borderRadius: 2, backgroundColor: '#B9B9B9', marginTop: 12 },
+  // 접었을 때 주소 아래 여백까지 손잡이 영역 (끌기·누르기)
+  sheetHeader: { paddingBottom: 14 },
+  grabberHit: { alignSelf: 'stretch', alignItems: 'center', paddingTop: 12, paddingBottom: 14 },
+  grabber: { width: 58, height: 4, borderRadius: 2, backgroundColor: '#B9B9B9' },
+  details: { gap: 14, paddingBottom: 14 },
+  // 접힌 설정 영역이 이 뒤로 숨으므로 바탕을 꼭 칠합니다
+  footer: { paddingHorizontal: layout.screenPadding, paddingBottom: 16, backgroundColor: colors.surface },
   addressBlock: { gap: 6 },
   radiusRow: { flexDirection: 'row', alignItems: 'center' },
   kindRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },

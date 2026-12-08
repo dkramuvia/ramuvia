@@ -134,60 +134,74 @@ export class SafeZoneService {
   }
 
   async create(userId: string, input: ZoneInput) {
-    const policy = await resolvePolicy(this.db, userId);
-    const limit = policyNumber(policy, 'placeLimit', 0);
-    const count = await this.db
-      .selectFrom('member.safe_zones')
-      .select((eb) => eb.fn.countAll<string>().as('n'))
-      .where('user_id', '=', userId)
-      .executeTakeFirstOrThrow();
-    if (Number(count.n) >= limit) {
-      throw new BadRequestException(`장소는 ${limit}개까지 등록할 수 있습니다 (지금 등급 기준)`);
-    }
-    // 만들기 전에 먼저 막습니다. 넣고 나서 거절하면 이름만 있는 장소가 남습니다
-    if (input.enabled) await this.assertCanAlert(userId, policy, null);
+    /**
+     * 한도 확인과 넣기를 한 트랜잭션에서, 그 사람 행을 잠그고 합니다.
+     * 예전에는 세고 → 넣기가 따로라, 한도에 걸린 상태에서 저장을 여러 번 빠르게 누르면 요청 여러 개가 동시에
+     * "아직 한도 전" 으로 세고 모두 들어가 한도를 넘겼습니다 (12-07 대표: 한도 초과 안내가 떠도 여러 번 누르면 등록됨).
+     * 같은 사람의 요청은 users 행 잠금에서 줄을 서므로, 뒤 요청은 앞 요청이 넣은 장소까지 세고 거절됩니다.
+     */
+    const zoneId = await this.db.transaction().execute(async (trx) => {
+      await trx.selectFrom('member.users').select('id').where('id', '=', userId).forUpdate().executeTakeFirst();
+      const policy = await resolvePolicy(trx, userId);
+      const limit = policyNumber(policy, 'placeLimit', 0);
+      const count = await trx
+        .selectFrom('member.safe_zones')
+        .select((eb) => eb.fn.countAll<string>().as('n'))
+        .where('user_id', '=', userId)
+        .executeTakeFirstOrThrow();
+      if (placeLimitReached(Number(count.n), limit)) {
+        throw new BadRequestException(`장소는 ${limit}개까지 등록할 수 있습니다 (지금 등급 기준)`);
+      }
+      // 만들기 전에 먼저 막습니다. 넣고 나서 거절하면 이름만 있는 장소가 남습니다
+      if (input.enabled) await this.assertCanAlert(trx, userId, policy, null);
 
-    const row = await this.db
-      .insertInto('member.safe_zones')
-      .values({
-        user_id: userId,
-        name: input.name,
-        address: input.address,
-        latitude: input.latitude,
-        longitude: input.longitude,
-        radius_m: input.radiusM,
-        enabled: input.enabled,
-        ...zoneOptions(input),
-      })
-      .returning('id')
-      .executeTakeFirstOrThrow();
+      const row = await trx
+        .insertInto('member.safe_zones')
+        .values({
+          user_id: userId,
+          name: input.name,
+          address: input.address,
+          latitude: input.latitude,
+          longitude: input.longitude,
+          radius_m: input.radiusM,
+          enabled: input.enabled,
+          ...zoneOptions(input),
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
 
-    await this.replaceRecipients(userId, row.id, input.recipients);
-    return this.one(userId, row.id);
+      await this.replaceRecipients(trx, userId, row.id, input.recipients);
+      return row.id;
+    });
+    return this.one(userId, zoneId);
   }
 
   async update(userId: string, zoneId: string, input: ZoneInput) {
-    const policy = await resolvePolicy(this.db, userId);
-    if (input.enabled) await this.assertCanAlert(userId, policy, zoneId);
-    const updated = await this.db
-      .updateTable('member.safe_zones')
-      .set({
-        name: input.name,
-        address: input.address,
-        latitude: input.latitude,
-        longitude: input.longitude,
-        radius_m: input.radiusM,
-        enabled: input.enabled,
-        ...zoneOptions(input),
-        updated_at: new Date(),
-      })
-      .where('id', '=', zoneId)
-      .where('user_id', '=', userId)
-      .returning('id')
-      .executeTakeFirst();
-    if (!updated) throw new NotFoundException('장소를 찾을 수 없습니다');
+    // 알림 켠 장소 수도 같은 방법으로 줄을 세웁니다 (알림 켜기를 빠르게 여러 번 눌러도 한도를 넘지 않게)
+    await this.db.transaction().execute(async (trx) => {
+      await trx.selectFrom('member.users').select('id').where('id', '=', userId).forUpdate().executeTakeFirst();
+      const policy = await resolvePolicy(trx, userId);
+      if (input.enabled) await this.assertCanAlert(trx, userId, policy, zoneId);
+      const updated = await trx
+        .updateTable('member.safe_zones')
+        .set({
+          name: input.name,
+          address: input.address,
+          latitude: input.latitude,
+          longitude: input.longitude,
+          radius_m: input.radiusM,
+          enabled: input.enabled,
+          ...zoneOptions(input),
+          updated_at: new Date(),
+        })
+        .where('id', '=', zoneId)
+        .where('user_id', '=', userId)
+        .returning('id')
+        .executeTakeFirst();
+      if (!updated) throw new NotFoundException('장소를 찾을 수 없습니다');
 
-    await this.replaceRecipients(userId, zoneId, input.recipients);
+      await this.replaceRecipients(trx, userId, zoneId, input.recipients);
+    });
     return this.one(userId, zoneId);
   }
 
@@ -430,9 +444,9 @@ export class SafeZoneService {
    * 지정한 친구를 다시 씁니다. 친구가 아닌 사람은 걸러 냅니다.
    * 이미 있던 친구는 "지금 안에 있는지" 를 그대로 두고 도착·출발 선택만 바꿉니다 (지웠다 넣으면 다시 "도착" 이 울림)
    */
-  private async replaceRecipients(userId: string, zoneId: string, recipients: ZoneRecipientInput[]) {
+  private async replaceRecipients(db: MainDb, userId: string, zoneId: string, recipients: ZoneRecipientInput[]) {
     const friends = recipients.length
-      ? await this.db
+      ? await db
           .selectFrom('social.friendships')
           .select('friend_id')
           .where('user_id', '=', userId)
@@ -445,12 +459,12 @@ export class SafeZoneService {
       : [];
     const allowed = recipients.filter((r) => friends.some((f) => f.friend_id === r.friendId));
 
-    let removal = this.db.deleteFrom('member.safe_zone_recipients').where('zone_id', '=', zoneId);
+    let removal = db.deleteFrom('member.safe_zone_recipients').where('zone_id', '=', zoneId);
     if (allowed.length) removal = removal.where('friend_id', 'not in', allowed.map((r) => r.friendId));
     await removal.execute();
     if (allowed.length === 0) return;
 
-    await this.db
+    await db
       .insertInto('member.safe_zone_recipients')
       .values(allowed.map((r) => ({ zone_id: zoneId, friend_id: r.friendId, watch_enter: r.enter, watch_leave: r.leave })))
       .onConflict((oc) =>
@@ -464,16 +478,16 @@ export class SafeZoneService {
    * 장소는 placeLimit 까지 저장하고, 그중 드나들 때 알림을 켠 장소(=안심존)는 geofenceAlertLimit 까지입니다.
    * 이미 켜져 있던 장소를 고칠 때는 자기 자신을 세지 않습니다(zoneId).
    */
-  private async assertCanAlert(userId: string, policy: Policy, zoneId: string | null) {
+  private async assertCanAlert(db: MainDb, userId: string, policy: Policy, zoneId: string | null) {
     const limit = policyNumber(policy, 'geofenceAlertLimit', 0);
-    let query = this.db
+    let query = db
       .selectFrom('member.safe_zones')
       .select((eb) => eb.fn.countAll<string>().as('n'))
       .where('user_id', '=', userId)
       .where('enabled', '=', true);
     if (zoneId) query = query.where('id', '!=', zoneId);
     const count = await query.executeTakeFirstOrThrow();
-    if (Number(count.n) >= limit) {
+    if (placeLimitReached(Number(count.n), limit)) {
       throw new BadRequestException(
         limit === 0
           ? '지금 등급에서는 드나들 때 알림을 쓸 수 없습니다'
@@ -488,6 +502,11 @@ export class SafeZoneService {
     if (!found) throw new NotFoundException('장소를 찾을 수 없습니다');
     return found;
   }
+}
+
+/** 이미 count 개가 있을 때 하나 더 만들 수 없는지 (한도 limit). 한도 0 이면 하나도 못 만듭니다 */
+export function placeLimitReached(count: number, limit: number): boolean {
+  return count >= limit;
 }
 
 /** 저장할 장소 옵션 (종류·알림 방향·알림 시간) */

@@ -59,5 +59,6 @@ export function useLongHold(holdMs: number, onHold: (point: { x: number; y: numb
     [cancel],
   );
 
-  return { ref: frameRef, onLayout, onTouchStart, onTouchMove, onTouchEnd: cancel, onTouchCancel: cancel };
+  // cancel: 화면이 가려지거나 마커를 눌렀을 때처럼 손가락을 뗀 소식이 안 올 수 있는 경우에 부릅니다 (뷰에 펼치지 말 것)
+  return { cancel, handlers: { ref: frameRef, onLayout, onTouchStart, onTouchMove, onTouchEnd: cancel, onTouchCancel: cancel } };
 }

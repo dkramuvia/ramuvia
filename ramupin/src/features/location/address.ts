@@ -40,6 +40,28 @@ export function coordinateText({ latitude, longitude }: LatLng): string {
   return `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
 }
 
+/** coordinateText 로 만든 글자인지 (주소를 못 찾아 좌표로 대신 저장·표시된 것) */
+export function isCoordinateText(text: string | null | undefined): boolean {
+  return !!text && /^\s*-?\d{1,3}\.\d+\s*,\s*-?\d{1,3}\.\d+\s*$/.test(text);
+}
+
+/**
+ * 사람이 읽는 주소를 찾을 때까지 몇 번 더 물어봅니다. 그래도 없으면 좌표 글자.
+ * 앱을 켜고 처음 부를 때 기기 Geocoder 가 3초 안에 답을 못 해 좌표가 그대로 보이고 저장되는 일이 잦았습니다
+ * (12-07 대표: 안심존 추가 화면에 좌표가 숫자로 나옴). isCancelled 가 참이 되면 그만둡니다
+ */
+export async function describePlaceReadable(coordinate: LatLng, isCancelled: () => boolean = () => false, attempts = 3): Promise<SharedPlace | null> {
+  let last: SharedPlace | null = null;
+  for (let i = 0; i < attempts; i++) {
+    if (i > 0) await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (isCancelled()) return null;
+    last = await describePlace(coordinate).catch(() => null);
+    if (isCancelled()) return null;
+    if (last && !isCoordinateText(last.address)) return last;
+  }
+  return last ?? { ...coordinate, address: coordinateText(coordinate) };
+}
+
 /** 기기 내장 변환만 씁니다 (서버가 이미 주소를 못 붙인 것을 알 때 — 다시 물어봐도 같은 결과) */
 export async function describeOnDevice(coordinate: LatLng): Promise<SharedPlace> {
   const [address] = (await withTimeout(Location.reverseGeocodeAsync(coordinate), DEVICE_TIMEOUT_MS).catch(() => null)) ?? [];

@@ -82,13 +82,26 @@ function popupFromDetail(event: HistoryEvent, payload: Record<string, unknown>, 
   const friend = userId ? queryClient.getQueryData<Friend[]>(friendKeys.list)?.find((f) => f.id === userId) : undefined;
 
   switch (event.type) {
-    case 'gpsLost':
+    case 'gpsLost': {
+      // 대표 리포트(12-07): '위치 신호가 0분째' 로 보였습니다. 친구의 **지금** 위치 시각(방금 들어온 값)으로 셌기 때문입니다.
+      // 그 알림 때의 값으로 셉니다: 단계('30m' = 30분째 안 잡힘)가 있으면 알림 시각에서 그만큼 앞이 마지막 신호이고,
+      // 끊긴 시간은 알림 시각 기준으로 보여 줍니다 (asOf)
+      const lostMinutes = stageMinutes(stage);
+      const friendSeenAt = friend?.location?.updatedAt;
+      const lastSeenAt =
+        lostMinutes != null
+          ? new Date(new Date(event.createdAt).getTime() - lostMinutes * 60_000).toISOString()
+          : friendSeenAt && new Date(friendSeenAt).getTime() < new Date(event.createdAt).getTime()
+            ? friendSeenAt
+            : event.createdAt;
       return {
         kind: 'gpsLost',
         name,
         place: friend?.location ? { latitude: friend.location.latitude, longitude: friend.location.longitude, address: friend.location.address ?? '' } : null,
-        lastSeenAt: friend?.location?.updatedAt ?? event.createdAt,
+        lastSeenAt,
+        asOf: event.createdAt,
       };
+    }
     case 'batteryLow':
       return { kind: 'batteryLow', name, level: friend?.batteryLevel ?? null, minutesLeft: null };
     case 'noMovement':
@@ -105,6 +118,13 @@ const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
 /** "1550님의 위치가…" → "1550" (예전 기기 알림처럼 이름이 따로 없을 때) */
 function nameFromMessage(message: string): string | undefined {
   return /^(?:[^·]*·\s*)?(.+?)님/.exec(message)?.[1];
+}
+
+/** 단계 이름 → 분 ('30m' → 30, '2h' → 120). 모르면 null */
+function stageMinutes(stage?: string): number | null {
+  const m = stage ? /^(\d+)([hm])$/.exec(stage) : null;
+  if (!m) return null;
+  return m[2] === 'h' ? Number(m[1]) * 60 : Number(m[1]);
 }
 
 /** 단계 이름 → 시간 ('48h' → 48, '30m' → 0.5). 모르면 null */

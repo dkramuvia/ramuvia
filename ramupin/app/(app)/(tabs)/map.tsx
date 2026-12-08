@@ -147,16 +147,29 @@ export default function MapScreen() {
   const { data: places = [] } = useGeofences();
   // 길게 눌러 고른 자리 → 안심존 등록 확인 팝업
   const [holdPick, setHoldPick] = useState<{ center: LatLng; address: string } | null>(null);
-  const hold = useLongHold(HOLD_TO_ADD_ZONE_MS, (point) => {
+  /**
+   * 12-07 대표: 친구를 눌러 여정으로 갔다가 돌아오면 '이곳을 안심존으로 등록할까요?' 가 떴습니다.
+   * 마커를 누르고 다른 화면으로 넘어가면 손가락을 뗀 소식이 지도에 오지 않아 3초 타이머가 그대로 돌았습니다.
+   * 그래서 지도 탭이 가려지거나 마커를 누르거나 지도를 끌면 길게 누름을 취소하고, 가려진 동안에는 띄우지 않습니다
+   */
+  const focusedRef = useRef(focused);
+  const { cancel: cancelHold, handlers: holdHandlers } = useLongHold(HOLD_TO_ADD_ZONE_MS, (point) => {
+    if (!focusedRef.current) return;
     void (async () => {
       const center = await mapRef.current?.unproject(point);
-      if (!center) return;
+      if (!center || !focusedRef.current) return;
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
       setHoldPick({ center, address: '' });
       const place = await describePlace(center).catch(() => null);
       if (place?.address) setHoldPick((cur) => (cur && cur.center === center ? { center, address: place.address } : cur));
     })();
   });
+  useEffect(() => {
+    focusedRef.current = focused;
+    if (focused) return;
+    cancelHold();
+    setHoldPick(null);
+  }, [focused, cancelHold]);
   const addZoneHere = () => {
     const pick = holdPick;
     setHoldPick(null);
@@ -355,7 +368,11 @@ export default function MapScreen() {
       const 활성 = activeId === p.id;
       // 겹칠 때 위에 오는 순서: 활성화된 사람 > 나 > 친구. 핀 < 배지 < 배지 속 그림 (GoogleMapImpl 이 +1)
       const 높이 = 활성 ? 30 : p.isMe ? 10 : 1;
-      const onPress = () => (활성 ? p.onOpen?.() : setActiveId(p.id));
+      const onPress = () => {
+        cancelHold();
+        if (활성) p.onOpen?.();
+        else setActiveId(p.id);
+      };
       // 배지·이름 핀 색: 다크(지도든 앱이든)면 모두 검정, 라이트면 모두 흰색 (대표님 10-12).
       // 예전에는 라이트에서도 활성화된 사람만 흰색이고 나머지는 검정이었습니다
       const 색 = mapIsDark || appIsDark ? 'dark' : 'light';
@@ -416,6 +433,7 @@ export default function MapScreen() {
         trackKey: `${group.length}|${묶음색}`,
         children: <ClusterPin count={group.length} tone={묶음색} label={t('map.clusterCount', { count: group.length })} />,
         onPress: () => {
+          cancelHold();
           if (spreadM(coords) > SPREAD_TO_ZOOM_M) {
             setFollowing(false);
             mapRef.current?.fitTo(coords);
@@ -449,7 +467,7 @@ export default function MapScreen() {
       }
     }
     return items;
-  }, [friends, location, me, myStatus, myBattery, activeId, mapIsDark, appIsDark, visibleDelta, t]);
+  }, [friends, location, me, myStatus, myBattery, activeId, mapIsDark, appIsDark, visibleDelta, t, cancelHold]);
 
   /**
    * 병원 (11-02 대표님: 전국 모든 병원을 이름과 함께). 확대하면 병원마다 이름 핀,
@@ -468,6 +486,7 @@ export default function MapScreen() {
       trackKey: `${h.name}|${색}`,
       children: <HospitalPin name={h.name} tone={색} />,
       onPress: () => {
+        cancelHold();
         setClusterPick(null);
         setHospitalPick(h);
       },
@@ -481,13 +500,14 @@ export default function MapScreen() {
         trackKey: `${c.count}|${색}`,
         children: <HospitalClusterPin label={label} tone={색} />,
         onPress: () => {
+          cancelHold();
           setFollowing(false);
           mapRef.current?.moveTo({ latitude: c.latitude, longitude: c.longitude }, Math.max(visibleDelta / 3, 0.004));
         },
       });
     }
     return items;
-  }, [showHospitals, hospitalData, mapIsDark, appIsDark, visibleDelta, t]);
+  }, [showHospitals, hospitalData, mapIsDark, appIsDark, visibleDelta, t, cancelHold]);
   const allMarkers = useMemo(() => (hospitalMarkers.length ? [...hospitalMarkers, ...markers] : markers), [hospitalMarkers, markers]);
 
   // GPS 감도 원 (WBS 2.6): 오차 반경이 클수록 원이 커짐
@@ -537,7 +557,7 @@ export default function MapScreen() {
     >
       {focused ? <StatusBar style={mapIsDark ? 'light' : 'dark'} /> : null}
 
-      <View style={StyleSheet.absoluteFill} {...hold}>
+      <View style={StyleSheet.absoluteFill} {...holdHandlers}>
       <AppMapView
         ref={mapRef}
         initialCenter={location ?? FALLBACK_CENTER}
@@ -549,7 +569,10 @@ export default function MapScreen() {
           setClusterPick(null);
           setHospitalPick(null);
         }}
-        onUserGesture={() => setFollowing(false)}
+        onUserGesture={() => {
+          setFollowing(false);
+          cancelHold();
+        }}
         onVisibleDelta={setVisibleDelta}
         onVisibleArea={setVisibleArea}
         padding={{

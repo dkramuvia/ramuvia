@@ -35,6 +35,8 @@ const COUNTDOWN_SECONDS = 10;
 const RECORD_SECONDS = 10;
 /** 길게 눌러 시작할 때 누르고 있어야 하는 시간 (보완 4.4: 2초, 오작동 방지) */
 const LONG_PRESS_MS = 2000;
+/** 길게 누르는 동안 손가락이 버튼 밖으로 이만큼(px)까지 밀려도 계속 누른 것으로 봅니다 */
+const HOLD_RETENTION = { top: 80, bottom: 80, left: 80, right: 80 };
 
 type Phase = 'idle' | 'countdown' | 'recording' | 'sending' | 'sent';
 
@@ -121,7 +123,10 @@ export default function SosScreen() {
   const micGranted = useRef(false);
 
   const start = () => {
-    if (!safety?.sosEnabled) return;
+    // 끈 것을 확인했을 때만 막습니다. 설정을 아직 못 받았거나(느린 망·인터넷 끊김) 받다 실패하면 예전에는
+    // 2초를 다 눌러도 아무 일이 없었습니다 (12-07 대표: 2초 누르기가 가끔 안 됨). 끊긴 때야말로 문자로라도 보내야 합니다
+    if (safety && !safety.sosEnabled) return;
+    if (phaseRef.current !== 'idle') return;
     setCancelledBanner(false);
     startedAt.current = new Date().toISOString();
     // 마이크 권한은 카운트다운 시작과 함께 요청 (녹음 시점에 권한 창이 뜨면 10초 녹음이 늦어짐)
@@ -288,6 +293,39 @@ export default function SosScreen() {
 
   const longPress = safety?.longPressStart !== false;
 
+  /**
+   * 2초 길게 누르기 (보완 4.4).
+   * Pressable 의 onLongPress 는 누른 뒤 손가락이 10px 만 움직여도 길게 누르기를 취소합니다 (RN Pressability 의
+   * longPressDeactivationDistance). 2초 동안 엄지를 꾹 누르면 손가락이 조금씩 밀려 10px 는 쉽게 넘어,
+   * 실기기에서 "가끔 안 됨" 이 됐습니다 (떼면 onPress 로 '길게 누르세요' 안내만 나옴).
+   * 그래서 누른 순간 직접 2초를 재고, 손을 뗄 때만 취소합니다. 버튼 밖으로 크게 벗어나야 뗀 것으로 봅니다(pressRetentionOffset).
+   */
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 타이머가 끝났을 때 그 순간의 start 를 부릅니다 (누르는 동안 설정이 도착해도 옛 값으로 판단하지 않게)
+  const startRef = useRef(start);
+  useEffect(() => {
+    startRef.current = start;
+  });
+  const clearHold = () => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  };
+  useEffect(() => clearHold, []);
+  const onHoldIn = () => {
+    clearHold();
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    holdTimer.current = setTimeout(() => {
+      holdTimer.current = null;
+      startRef.current();
+    }, LONG_PRESS_MS);
+  };
+  const onHoldOut = () => {
+    // 2초 전에 뗐으면 취소하고 안내합니다
+    if (!holdTimer.current) return;
+    clearHold();
+    showToast(t('sos.holdHint'));
+  };
+
   if (phase === 'idle') {
     return (
       <SafeAreaView style={styles.light}>
@@ -324,9 +362,12 @@ export default function SosScreen() {
               accessibilityRole="button"
               accessibilityLabel={t(longPress ? 'sos.holdToSend' : 'sos.tapToSend')}
               // 길게 눌러 시작을 켜 두면(기본) 2초를 누르고 있어야 합니다. 주머니 속 오작동을 막습니다 (보완 4.4)
-              onPress={longPress ? () => showToast(t('sos.holdHint')) : start}
-              onLongPress={start}
-              delayLongPress={longPress ? LONG_PRESS_MS : undefined}
+              onPress={longPress ? undefined : start}
+              onPressIn={longPress ? onHoldIn : undefined}
+              onPressOut={longPress ? onHoldOut : undefined}
+              // 누르는 동안 다른 곳이 터치를 가져가지 못하게 하고, 손가락이 조금 밀려도 누른 것으로 봅니다
+              cancelable={false}
+              pressRetentionOffset={HOLD_RETENTION}
               style={({ pressed }) => [styles.halo, pressed && styles.pressed]}
             >
               <View style={styles.sosButton}>

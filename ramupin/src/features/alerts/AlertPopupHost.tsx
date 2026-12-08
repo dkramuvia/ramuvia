@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -21,19 +21,40 @@ const GREEN = '#34C759';
 /** 피그마: SOS 수신 (363:19884) / 위험 지역 (363:20071) / GPS 끊김 (363:20093) / 배터리 (363:20119) / 무움직임 (363:20136) / 과속 (363:20153) */
 export function AlertPopupHost() {
   const styles = useStyles();
+  const colors = useColors();
+  const { t } = useTranslation();
   const popup = useAlertStore((s) => s.popup);
   const dismiss = useAlertStore((s) => s.dismissPopup);
-  if (!popup) return null;
+  /**
+   * 대표 리포트(12-07): 히스토리에서 연 팝업을 뒤로가기로 닫으면 그 화면이 터치를 받지 않았습니다.
+   * 닫을 때 보이는 Modal 을 통째로 없애(unmount) 안드로이드 창이 정리되지 않은 것이 원인이라,
+   * 먼저 visible=false 로 닫고 사라지는 동안 내용을 남겼다가 그다음에 치웁니다
+   */
+  const [shown, setShown] = useState(popup);
+  if (popup && popup !== shown) setShown(popup);
+  useEffect(() => {
+    if (popup) return;
+    const timer = setTimeout(() => setShown(null), 400);
+    return () => clearTimeout(timer);
+  }, [popup]);
+  const content = popup ?? shown;
+  if (!content) return null;
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={dismiss} statusBarTranslucent>
+    <Modal visible={!!popup} transparent animationType="fade" onRequestClose={dismiss} statusBarTranslucent>
       <View style={styles.backdrop}>
         <View style={styles.card}>
+          {/* 닫기 버튼이 없어 뒤로가기로만 닫을 수 있었습니다 (대표 리포트 12-07) */}
+          <View style={styles.closeRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('common.close')} onPress={dismiss} hitSlop={8} style={styles.closeIcon}>
+              <Ionicons name="close" size={24} color={colors.textTertiary} />
+            </Pressable>
+          </View>
           <ScrollView contentContainerStyle={styles.body} bounces={false}>
-            <PopupContent popup={popup} />
+            <PopupContent popup={content} />
           </ScrollView>
           <View style={styles.footer}>
-            <PopupButtons popup={popup} dismiss={dismiss} />
+            <PopupButtons popup={content} dismiss={dismiss} />
           </View>
         </View>
       </View>
@@ -62,7 +83,10 @@ function PopupContent({ popup }: { popup: AlertPopupPayload }) {
       return (
         <>
           <AppText variant="title2">{t('alerts.gpsTitle', { name: popup.name })}</AppText>
-          <AppText variant="headline">{t('alerts.gpsSubtitle', { duration: formatDuration(minutesSince(popup.lastSeenAt)) })}</AppText>
+          {/* 히스토리에서 다시 열면 그 알림 때 기준으로 셉니다 (asOf). 지금 기준이면 0분째·며칠째로 틀리게 보였습니다 */}
+          <AppText variant="headline">
+            {t('alerts.gpsSubtitle', { duration: formatDuration(minutesSince(popup.lastSeenAt, popup.asOf ? new Date(popup.asOf).getTime() : undefined)) })}
+          </AppText>
           <AppText variant="body2" color={colors.textSecondary}>
             {t('alerts.gpsMessage', { name: popup.name })}
           </AppText>
@@ -372,7 +396,9 @@ const useStyles = makeStyles((colors) => ({
   // 팝업 안 글자는 전부 테마 색이라, 카드도 테마를 따라가야 합니다.
   // 흰색(#FDF9F8)으로 박혀 있어 다크에서 흰 카드에 흰 글자가 됐습니다
   card: { maxHeight: '92%', borderRadius: 16, backgroundColor: colors.popup, overflow: 'hidden' },
-  body: { padding: 16, gap: 16 },
+  body: { padding: 16, paddingTop: 0, gap: 16 },
+  closeRow: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: 8, paddingHorizontal: 8 },
+  closeIcon: { padding: 4 },
   footer: { borderTopWidth: 1, borderTopColor: colors.surfaceStrong, padding: 16, gap: 10 },
   flex: { flex: 1 },
   section: { gap: 4 },

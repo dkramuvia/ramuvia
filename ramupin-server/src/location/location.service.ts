@@ -2,12 +2,12 @@ import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import { sql, type Kysely } from 'kysely';
 
-import { ANOMALY_RULES, distanceM } from '../anomaly/anomaly.rules.js';
 import { ChatGateway } from '../chat/chat.gateway.js';
 import { encryptOptional, encryptValue, readCoords } from '../common/location-crypto.js';
 import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
 import { REDIS } from '../redis/redis.module.js';
 import type { LocationDatabase } from './location.schema.js';
+import { walkStayAnchor } from './stay-anchor.js';
 
 export const LOCATION_DB = Symbol('LOCATION_DB');
 export type LocationDb = Kysely<LocationDatabase>;
@@ -132,7 +132,7 @@ export class LocationService {
       .onConflict((oc) => oc.columns(['user_id', 'measured_at']).doNothing())
       .execute();
 
-    await this.updateStatus(userId, sorted[sorted.length - 1]);
+    await this.updateStatus(userId, sorted);
 
     const saved = results.reduce((sum, r) => sum + Number(r.numInsertedOrUpdatedRows ?? 0), 0);
     return { received: sorted.length, saved };
@@ -175,7 +175,8 @@ export class LocationService {
    * 감시 배치가 5분마다 전체 사용자를 훑어야 해서, 그때마다 location_points 를 뒤질 수는 없습니다.
    * 위치가 들어올 때 이 한 줄만 갱신해 두고 배치는 이 표만 읽습니다.
    */
-  private async updateStatus(userId: string, latest: LocationPointInput) {
+  private async updateStatus(userId: string, sorted: LocationPointInput[]) {
+    const latest = sorted[sorted.length - 1];
     const measuredAt = new Date(latest.measuredAt);
     const battery = latest.battery ?? null;
     const prev = await this.db
@@ -187,10 +188,12 @@ export class LocationService {
     // 늦게 도착한 옛날 점이 최신 상태를 덮어쓰지 않게
     if (prev && prev.last_measured_at >= measuredAt) return;
 
-    // 기준점에서 반경 밖으로 나갔으면 "지금부터 여기 머무는 중"으로 새로 잡습니다
+    // 기준점에서 반경 밖으로 나갔으면 "지금부터 여기 머무는 중"으로 새로 잡습니다.
+    // 묶음의 마지막 점만이 아니라 저장된 상태보다 새 점을 모두 봅니다 (stay-anchor.ts 설명)
     const anchor = prev ? readCoords(prev.anchor_latitude_enc, prev.anchor_longitude_enc) : null;
-    const movedAway = !prev || !anchor || distanceM(anchor.latitude, anchor.longitude, latest.latitude, latest.longitude) > ANOMALY_RULES.fixedRadiusM;
-    const newAnchor = movedAway || !anchor ? latest : anchor;
+    const fresh = prev ? sorted.filter((p) => new Date(p.measuredAt) > prev.last_measured_at) : sorted;
+    const stay = walkStayAnchor(anchor, prev ? prev.fixed_since : null, fresh)!;
+    const newAnchor = stay.anchor;
 
     const batteryZeroSince = battery === 0 ? (prev?.battery_zero_since ?? measuredAt) : null;
 
@@ -206,7 +209,7 @@ export class LocationService {
         anchor_longitude_enc: encryptValue(newAnchor.longitude),
         last_battery: battery,
         last_charging: latest.charging ?? null,
-        fixed_since: movedAway ? measuredAt : prev.fixed_since,
+        fixed_since: stay.fixedSince,
         battery_zero_since: batteryZeroSince,
         updated_at: new Date(),
       })

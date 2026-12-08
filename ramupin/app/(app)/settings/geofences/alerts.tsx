@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 
@@ -41,6 +41,11 @@ export default function GeofenceAlertsScreen() {
   const [start, setStart] = useState(toHm(draft?.alertStart, [8, 0]));
   const [end, setEnd] = useState(toHm(draft?.alertEnd, [20, 0]));
   const [saved, setSaved] = useState(false);
+  /**
+   * 저장을 빠르게 여러 번 누르면 isPending 이 화면에 반영되기 전에 요청이 여러 개 나갔습니다 (12-07 대표: 한도를 넘겨 등록됨).
+   * 누른 순간 막고, 저장되면 팝업을 닫고 나갈 때까지 다시 보내지 않습니다
+   */
+  const submitting = useRef(false);
 
   if (!draft) {
     // 초안 없이 들어온 경우 (앱을 새로 띄웠을 때 등) — 목록으로 돌려보냅니다
@@ -63,6 +68,8 @@ export default function GeofenceAlertsScreen() {
   const notifiable = friends.filter((f) => find(f.id) && f.myShareLevel === 'exact').map((f) => f.nickname);
 
   const onSave = () => {
+    if (submitting.current) return;
+    submitting.current = true;
     save.mutate(
       {
         ...draft,
@@ -72,7 +79,12 @@ export default function GeofenceAlertsScreen() {
         alertStart: when === 'timed' ? fromHm(start) : null,
         alertEnd: when === 'timed' ? fromHm(end) : null,
       },
-      { onSuccess: () => setSaved(true) },
+      {
+        onSuccess: () => setSaved(true),
+        onError: () => {
+          submitting.current = false;
+        },
+      },
     );
   };
 
@@ -81,7 +93,7 @@ export default function GeofenceAlertsScreen() {
       title={t('geofence.alertsTitle', { name: draft.name })}
       tab="map"
       contentStyle={styles.content}
-      footer={<Button label={t('geofence.saveZone')} variant="brownLight" size="lg" disabled={save.isPending} onPress={onSave} />}
+      footer={<Button label={t('geofence.saveZone')} variant="brownLight" size="lg" disabled={save.isPending || saved} onPress={onSave} />}
     >
       <AppText variant="label1" color={colors.textSecondary}>
         {t('geofence.whoTitle')}

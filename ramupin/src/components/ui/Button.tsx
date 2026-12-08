@@ -54,6 +54,8 @@ interface ButtonProps extends Omit<PressableProps, 'children' | 'style'> {
    * 주면 꺼진 모양은 그대로 두고, 누르면 이 문구를 잠깐 보여 줍니다
    */
   disabledHint?: string;
+  /** 꺼져 있을 때 누르면 함께 부릅니다 (예: 빠진 입력칸이 있는 곳을 펼쳐 보여 주기). 주면 꺼진 버튼도 눌립니다 */
+  onDisabledPress?: () => void;
 }
 
 export function Button({
@@ -66,6 +68,7 @@ export function Button({
   disabled,
   style,
   disabledHint,
+  onDisabledPress,
   onPress,
   ...rest
 }: ButtonProps) {
@@ -78,8 +81,15 @@ export function Button({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled && !disabledHint}
-      onPress={disabled ? () => disabledHint && showToast(disabledHint) : onPress}
+      disabled={disabled && !disabledHint && !onDisabledPress}
+      onPress={
+        disabled
+          ? () => {
+              if (disabledHint) showToast(disabledHint);
+              onDisabledPress?.();
+            }
+          : onPress
+      }
       style={({ pressed }) => [
         styles.base,
         { backgroundColor: v.bg, height: s.height, paddingHorizontal: s.paddingHorizontal, borderRadius },

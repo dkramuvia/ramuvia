@@ -7,7 +7,7 @@ import { Image, Pressable, SectionList, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { feedApi } from '@/api';
-import { AppText, BottomNav, ChipTabs, Header, QueryState } from '@/components/ui';
+import { AppText, BottomNav, ChipTabs, Header, Popup, QueryState } from '@/components/ui';
 import { openHistoryItem } from '@/features/alerts/historyDetail';
 import i18n from '@/i18n';
 import { useHistory, useJourney, useJourneyStats } from '@/features/settings/queries';
@@ -159,39 +159,75 @@ function EventHistory({ category }: { category?: 'safety' }) {
   const colors = useColors();
   const { t } = useTranslation();
   const { data: events = [], isLoading, isError, refetch } = useHistory(category);
+  // 받은 예약 메시지·공지 같은 글 알림. 눌러도 아무것도 안 떠 내용을 볼 수 없었습니다 (대표 리포트 12-07)
+  const [notice, setNotice] = useState<HistoryEvent | null>(null);
 
   const sections = useMemo(() => byDay<HistoryEvent>(events), [events]);
 
   if (isLoading || isError) return <QueryState loading={isLoading} error={isError} onRetry={() => void refetch()} />;
 
+  const noticeText = notice ? noticeContent(notice) : null;
+
   return (
-    <SectionList
-      sections={sections}
-      keyExtractor={(e) => e.id}
-      contentContainerStyle={styles.list}
-      stickySectionHeadersEnabled={false}
-      ListEmptyComponent={
-        <AppText variant="label1" color={colors.textMuted} align="center" style={styles.empty}>
-          {t('history.empty')}
-        </AppText>
-      }
-      renderSectionHeader={({ section }) => (
-        <AppText variant="label1" color={colors.textSecondary} style={styles.sectionHeader}>
-          {section.title}
-        </AppText>
-      )}
-      renderItem={({ item }) => (
-        <HistoryRow
-          icon={EVENT_ICONS[item.type] ?? DEFAULT_ICON}
-          message={item.message}
-          time={formatTimeOfDay(item.createdAt)}
-          sos={item.type === 'sos'}
-          // 대표 리포트 4차: 예시('지원님')가 아니라 그 알림의 실제 값으로 엽니다 (historyDetail.ts)
-          onPress={() => void openHistoryItem(item)}
-        />
-      )}
-    />
+    <>
+      <SectionList
+        sections={sections}
+        keyExtractor={(e) => e.id}
+        contentContainerStyle={styles.list}
+        stickySectionHeadersEnabled={false}
+        ListEmptyComponent={
+          <AppText variant="label1" color={colors.textMuted} align="center" style={styles.empty}>
+            {t('history.empty')}
+          </AppText>
+        }
+        renderSectionHeader={({ section }) => (
+          <AppText variant="label1" color={colors.textSecondary} style={styles.sectionHeader}>
+            {section.title}
+          </AppText>
+        )}
+        renderItem={({ item }) => (
+          <HistoryRow
+            icon={EVENT_ICONS[item.type] ?? DEFAULT_ICON}
+            message={item.message}
+            time={formatTimeOfDay(item.createdAt)}
+            sos={item.type === 'sos'}
+            // 대표 리포트 4차: 예시('지원님')가 아니라 그 알림의 실제 값으로 엽니다 (historyDetail.ts)
+            onPress={() => (item.type === 'notice' ? setNotice(item) : void openHistoryItem(item))}
+          />
+        )}
+      />
+      <Popup
+        visible={!!notice}
+        title={noticeText?.title ?? ''}
+        message={noticeText?.body}
+        confirmLabel={t('common.confirm')}
+        onConfirm={() => setNotice(null)}
+        onDismiss={() => setNotice(null)}
+      >
+        {notice ? (
+          <AppText variant="label1" color={colors.textTertiary}>
+            {`${formatDate(new Date(notice.createdAt), 'monthDayWeekday')} ${formatTimeOfDay(notice.createdAt)}`}
+          </AppText>
+        ) : null}
+      </Popup>
+    </>
   );
+}
+
+/**
+ * 글 알림의 제목·내용. 서버(detail)나 기기 보관함(payload)에 따로 있으면 그것으로,
+ * 없으면(예전에 남은 알림) 목록 문구 전체를 내용으로 보여 줍니다
+ */
+function noticeContent(event: HistoryEvent): { title: string; body: string } {
+  const payload = (event.payload ?? {}) as { kind?: unknown; title?: unknown; body?: unknown };
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
+  const scheduled = event.id.startsWith('scheduled-') || payload.kind === 'scheduledMessage';
+  const fallbackTitle = i18n.t(scheduled ? 'history.scheduledMessage' : 'history.notice');
+  const title = text(event.detail?.title) ?? text(payload.title);
+  const body = text(event.detail?.body) ?? text(payload.body);
+  // 제목이 앱 이름이면 대신 '받은 예약 메시지'·'알림' 으로
+  const shownTitle = title && title !== '라무핀' && title !== 'RamuPin' ? title : fallbackTitle;
+  return { title: shownTitle, body: body ?? event.message };
 }
 
 function PlaceHistory() {

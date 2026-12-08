@@ -19,6 +19,13 @@ import { formatDate } from '@/utils/time';
 type LinkDays = '1' | '7' | '30';
 
 /**
+ * 링크 유효기간·새 링크·링크 끄기, 멤버 권한(초대·사진), 그룹 기본 위치 공개.
+ * 대표 리포트(12-07): 기능이 다 갖춰지지 않았고(기본 위치 공개는 저장만 되고 쓰는 곳이 없음, 권한은 앱 쪽 안내가 없음)
+ * 나중에 여행·운동 앱에서 쓰려고 만든 것이라 화면에서 숨깁니다. 서버와 아래 코드는 그대로 둡니다 — 다시 보이려면 true
+ */
+const SHOW_FUTURE_GROUP_SETTINGS = false;
+
+/**
  * 피그마: 그룹 설정 - 방장 (283:39250) / 멤버 (283:36264)
  * 보완 화면 설계 4.20 (피그마 v2.4 1015:51547): 최대 인원(방장 플랜 기준), 초대 링크(복사·유효기간·새로 만들기·끄기),
  * 멤버 권한(초대·사진 올리기·그룹 기본 위치 공개), 그룹방 나가기(방장은 넘긴 뒤), 그룹 삭제(사진·대화 모두).
@@ -171,12 +178,19 @@ function GroupRoomSettings({ groupId }: { groupId: string }) {
                 <AppText variant="label1" numberOfLines={1} style={styles.flex} color={link ? colors.primary : colors.textMuted}>
                   {link ? link.url.replace(/^https?:\/\//, '') : t('groups.noLink')}
                 </AppText>
-                {link ? (
+                {/* '새 링크 만들기' 를 숨겨, 링크가 없을 때(처음·만료)는 복사를 누르면 만들어 복사합니다 */}
+                {link || !SHOW_FUTURE_GROUP_SETTINGS ? (
                   <Pressable
                     accessibilityRole="button"
                     onPress={async () => {
-                      await Clipboard.setStringAsync(link.url);
-                      showToast(t('groups.linkCopied'));
+                      try {
+                        const url = link?.url ?? (await groupsApi.inviteLink(groupId)).url;
+                        await Clipboard.setStringAsync(url);
+                        showToast(t('groups.linkCopied'));
+                        if (!link) void refetchLink();
+                      } catch {
+                        showToast(t('common.requestFailed'));
+                      }
                     }}
                     style={styles.copy}
                   >
@@ -189,69 +203,75 @@ function GroupRoomSettings({ groupId }: { groupId: string }) {
                   {t('groups.linkExpires', { date: formatDate(link.expiresAt, 'monthDay') })}
                 </AppText>
               ) : null}
-              <View style={styles.row}>
-                <AppText variant="label1" color={colors.textSecondary} style={styles.flex}>
-                  {t('groups.linkDays')}
-                </AppText>
-                <ChipTabs<LinkDays>
-                  tone="dark"
-                  value={days}
-                  onChange={setDays}
-                  options={[
-                    { value: '1', label: t('groups.days', { count: 1 }) },
-                    { value: '7', label: t('groups.days', { count: 7 }) },
-                    { value: '30', label: t('groups.days', { count: 30 }) },
-                  ]}
-                />
-              </View>
-              <View style={styles.row}>
-                <Pressable accessibilityRole="button" onPress={newLink} style={[styles.linkButton, styles.flex]}>
-                  <AppText variant="label1">{t('groups.newLink')}</AppText>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={offLink} disabled={!link} style={[styles.linkButton, styles.flex, !link && styles.dimmed]}>
-                  <AppText variant="label1" color={colors.danger}>
-                    {t('groups.linkOff')}
-                  </AppText>
-                </Pressable>
-              </View>
+              {SHOW_FUTURE_GROUP_SETTINGS ? (
+                <>
+                  <View style={styles.row}>
+                    <AppText variant="label1" color={colors.textSecondary} style={styles.flex}>
+                      {t('groups.linkDays')}
+                    </AppText>
+                    <ChipTabs<LinkDays>
+                      tone="dark"
+                      value={days}
+                      onChange={setDays}
+                      options={[
+                        { value: '1', label: t('groups.days', { count: 1 }) },
+                        { value: '7', label: t('groups.days', { count: 7 }) },
+                        { value: '30', label: t('groups.days', { count: 30 }) },
+                      ]}
+                    />
+                  </View>
+                  <View style={styles.row}>
+                    <Pressable accessibilityRole="button" onPress={newLink} style={[styles.linkButton, styles.flex]}>
+                      <AppText variant="label1">{t('groups.newLink')}</AppText>
+                    </Pressable>
+                    <Pressable accessibilityRole="button" onPress={offLink} disabled={!link} style={[styles.linkButton, styles.flex, !link && styles.dimmed]}>
+                      <AppText variant="label1" color={colors.danger}>
+                        {t('groups.linkOff')}
+                      </AppText>
+                    </Pressable>
+                  </View>
+                </>
+              ) : null}
             </Section>
           ) : null}
 
-          <Section title={t('groups.sectionPermissions')}>
-            <PermissionRow
-              label={t('groups.permInvite')}
-              value={group.invitePermission ?? 'all'}
-              editable={isOwner}
-              onChange={(v) => admin.mutate(() => groupsApi.updateSettings(groupId, { invitePermission: v }))}
-            />
-            <PermissionRow
-              label={t('groups.permPhoto')}
-              value={group.photoPermission ?? 'all'}
-              editable={isOwner}
-              onChange={(v) => admin.mutate(() => groupsApi.updateSettings(groupId, { photoPermission: v }))}
-            />
-            <View style={styles.row}>
-              <View style={styles.flex}>
-                <AppText variant="label1">{t('groups.defaultShare')}</AppText>
-                <AppText variant="caption" color={colors.textTertiary}>
-                  {t('groups.defaultShareNote')}
-                </AppText>
+          {SHOW_FUTURE_GROUP_SETTINGS ? (
+            <Section title={t('groups.sectionPermissions')}>
+              <PermissionRow
+                label={t('groups.permInvite')}
+                value={group.invitePermission ?? 'all'}
+                editable={isOwner}
+                onChange={(v) => admin.mutate(() => groupsApi.updateSettings(groupId, { invitePermission: v }))}
+              />
+              <PermissionRow
+                label={t('groups.permPhoto')}
+                value={group.photoPermission ?? 'all'}
+                editable={isOwner}
+                onChange={(v) => admin.mutate(() => groupsApi.updateSettings(groupId, { photoPermission: v }))}
+              />
+              <View style={styles.row}>
+                <View style={styles.flex}>
+                  <AppText variant="label1">{t('groups.defaultShare')}</AppText>
+                  <AppText variant="caption" color={colors.textTertiary}>
+                    {t('groups.defaultShareNote')}
+                  </AppText>
+                </View>
+                {isOwner ? (
+                  <ChipTabs<'exact' | 'blurred'>
+                    tone="dark"
+                    value={group.defaultShareLevel ?? 'exact'}
+                    onChange={(v) => admin.mutate(() => groupsApi.updateSettings(groupId, { defaultShareLevel: v }))}
+                    options={[
+                      { value: 'exact', label: t('friendShare.exact') },
+                      { value: 'blurred', label: t('friendShare.blurred') },
+                    ]}
+                  />
+                ) : (
+                  <AppText variant="label1Bold">{t(`friendShare.${group.defaultShareLevel ?? 'exact'}`)}</AppText>
+                )}
               </View>
-              {isOwner ? (
-                <ChipTabs<'exact' | 'blurred'>
-                  tone="dark"
-                  value={group.defaultShareLevel ?? 'exact'}
-                  onChange={(v) => admin.mutate(() => groupsApi.updateSettings(groupId, { defaultShareLevel: v }))}
-                  options={[
-                    { value: 'exact', label: t('friendShare.exact') },
-                    { value: 'blurred', label: t('friendShare.blurred') },
-                  ]}
-                />
-              ) : (
-                <AppText variant="label1Bold">{t(`friendShare.${group.defaultShareLevel ?? 'exact'}`)}</AppText>
-              )}
-            </View>
-          </Section>
+            </Section>
+          ) : null}
 
           <MenuItem
             variant="plain"

@@ -1,55 +1,232 @@
+diff --git a/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapMarker.java b/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapMarker.java
+index 3e0250f..77d0c38 100644
+--- a/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapMarker.java
++++ b/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapMarker.java
+@@ -214,6 +214,19 @@ public class MapMarker extends MapFeature {
+         update(false);
+     }
+ 
++    // ramupin patch: the map this marker was added to, so a marker React deletes can be dropped from
++    // that map's bookkeeping even when the index-based removeViewAt missed it (ghost red pins)
++    private java.lang.ref.WeakReference<MapView> ownerMap = null;
++
++    public void setOwnerMap(MapView map) {
++        ownerMap = map != null ? new java.lang.ref.WeakReference<>(map) : null;
++    }
++
++    @Nullable
++    public MapView getOwnerMap() {
++        return ownerMap != null ? ownerMap.get() : null;
++    }
++
+     public void doDestroy() {
+         MarkerManager.Collection collection = markerCollectionRef != null
+                 ? markerCollectionRef.get()
+diff --git a/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapMarkerManager.java b/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapMarkerManager.java
+index f9d6ec0..aa0af31 100644
+--- a/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapMarkerManager.java
++++ b/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapMarkerManager.java
+@@ -163,6 +163,20 @@ public class MapMarkerManager extends ViewGroupManager<MapMarker> {
+         return new MapMarker(context, this);
+     }
+ 
++    // ramupin patch: when React deletes a marker, take it off the map. Upstream never called
++    // MapMarker.doDestroy(), so a marker whose removeViewAt was skipped (index out of sync) stayed on
++    // the map; once its custom view children were gone it showed as the default red pin.
++    @Override
++    public void onDropViewInstance(@NonNull MapMarker view) {
++        MapView owner = view.getOwnerMap();
++        if (owner != null) {
++            owner.forgetMarker(view);
++        } else {
++            view.doDestroy();
++        }
++        super.onDropViewInstance(view);
++    }
++
+     @ReactProp(name = "coordinate")
+     public void setCoordinate(MapMarker view, ReadableMap map) {
+         view.setCoordinate(map);
 diff --git a/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapView.java b/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapView.java
-index ebf8780..5d2e5df 100644
+index ebf8780..a0ed678 100644
 --- a/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapView.java
 +++ b/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapView.java
-@@ -337,6 +337,18 @@ public class MapView extends com.google.android.gms.maps.MapView implements Goog
-                     for (int i = 0; i < savedFeatures.size(); i++) {
-                         MapFeature savedFeature = savedFeatures.get(i);
-                         if (savedFeature != null) {
-+                            // ramupin patch: the marker may still be on the map from before detach;
-+                            // addToMap below would add a second, untracked copy (ghost marker)
-+                            if (savedFeature instanceof MapMarker) {
-+                                Object stale = savedFeature.getFeature();
-+                                if (stale instanceof Marker) {
-+                                    try {
-+                                        ((Marker) stale).remove();
-+                                    } catch (Exception e) {
-+                                        Log.w("MapView", "stale marker remove failed: " + e.getMessage());
-+                                    }
-+                                }
-+                            }
-                             addFeature(savedFeature, i);
-                         }
-                     }
-@@ -1171,19 +1183,21 @@ public class MapView extends com.google.android.gms.maps.MapView implements Goog
-                 savedFeatures = new ArrayList<>();
-             }
+@@ -333,16 +333,35 @@ public class MapView extends com.google.android.gms.maps.MapView implements Goog
+             prepareAttacherView();
+             getMapAsync((map)->{
+                 onMapReady(map);
+-                if (savedFeatures != null && !savedFeatures.isEmpty()) {
+-                    for (int i = 0; i < savedFeatures.size(); i++) {
+-                        MapFeature savedFeature = savedFeatures.get(i);
+-                        if (savedFeature != null) {
+-                            addFeature(savedFeature, i);
+-                        }
+-                    }
+-                }
+-                savedFeatures = null;
++                restoreSavedFeatures();
+             });
++        } else if (savedFeatures != null) {
++            // ramupin patch: detached before the map was ready (no saved state). Children added in the
++            // meantime are in savedFeatures; put them on the map instead of leaving them there forever
++            getMapAsync((map)-> restoreSavedFeatures());
++        }
++    }
++
++    /**
++     * ramupin patch: move children kept while detached back onto the map.
++     * The list is taken first so addFeature below goes to features, not back into savedFeatures.
++     * Features still on the map from before the detach are removed in addFeature (detachStale).
++     */
++    private void restoreSavedFeatures() {
++        if (savedFeatures == null) {
++            return;
++        }
++        if (!isAttachedToWindow()) {
++            // detached again before the map came back - keep them for the next attach
++            return;
++        }
++        ArrayList<MapFeature> toRestore = savedFeatures;
++        savedFeatures = null;
++        for (int i = 0; i < toRestore.size(); i++) {
++            MapFeature savedFeature = toRestore.get(i);
++            if (savedFeature != null) {
++                addFeature(savedFeature, i);
++            }
+         }
+     }
+ 
+@@ -377,7 +396,11 @@ public class MapView extends com.google.android.gms.maps.MapView implements Goog
+             Log.e("MapView", "Error during stop in onDetachedFromWindow: " + e.getMessage());
+         }
+ 
+-        savedFeatures = new ArrayList<>(features);
++        // ramupin patch: if a restore is still pending, savedFeatures already holds the children
++        // (features is empty then). Don't replace it with the empty list
++        if (savedFeatures == null) {
++            savedFeatures = new ArrayList<>(features);
++        }
+         features.clear();
+         shouldRestorePadding = true;
+         removeView(attacherGroup);
+@@ -1166,31 +1189,85 @@ public class MapView extends com.google.android.gms.maps.MapView implements Goog
+     }
+ 
+     private void safeAddFeature(int index, MapFeature mapFeature){
+-        if(paused || features.size() < index){
+-            if (savedFeatures == null) {
+-                savedFeatures = new ArrayList<>();
+-            }
++        // ramupin patch: keep children in savedFeatures only while detached (savedFeatures != null).
++        // Upstream also did it while merely paused (app in background, a full-screen ad on top): those
++        // children were already on the map but never came back into features, so later index-based
++        // removals hit the wrong marker or nothing - ghost markers, a second copy of a person.
++        List<MapFeature> list = savedFeatures != null ? savedFeatures : features;
  
 -            // Ensure the list is large enough to set at the given index
 -            while(savedFeatures.size() <= index){
-+            // Ensure the list is large enough to insert at the given index
-+            // (ramupin patch: insert instead of overwrite, same as react-native-maps 1.29.11.
-+            //  set() replaced the feature already at that index, leaving it on the map untracked)
-+            while(savedFeatures.size() < index){
-                 savedFeatures.add(null);
-             }
+-                savedFeatures.add(null);
+-            }
 -            savedFeatures.set(index, mapFeature);
-+            savedFeatures.add(index, mapFeature);
++        // Ensure the list is large enough to insert at the given index
++        // (insert instead of overwrite, same as react-native-maps 1.29.11)
++        while(list.size() < index){
++            list.add(null);
++        }
++        list.add(index, mapFeature);
++    }
++
++    /**
++     * ramupin patch: a feature that is added again while it is still on the map (re-inserted without a
++     * successful remove, or restored after a detach) would otherwise get a second, untracked copy.
++     */
++    private void detachStale(MapFeature feature) {
++        if (feature.getFeature() == null) {
              return;
          }
++        features.remove(feature);
++        if (savedFeatures != null) {
++            savedFeatures.remove(feature);
++        }
++        // The collections are recreated on every onMapReady (re-attach), so remove the map objects
++        // themselves rather than through a collection that may not know them
++        Object raw = feature.getFeature();
++        try {
++            if (feature instanceof MapMarker) {
++                markerMap.remove(raw);
++                ((MapMarker) feature).doDestroy();
++            }
++            if (raw instanceof Marker) {
++                ((Marker) raw).remove();
++            } else if (raw instanceof com.google.android.gms.maps.model.Circle) {
++                ((com.google.android.gms.maps.model.Circle) raw).remove();
++            } else if (raw instanceof Polyline) {
++                ((Polyline) raw).remove();
++            } else if (raw instanceof Polygon) {
++                ((Polygon) raw).remove();
++            }
++        } catch (Exception e) {
++            Log.w("MapView", "stale feature remove failed: " + e.getMessage());
++        }
++    }
  
 -        // Ensure the list is large enough to set at the given index
 -        while(features.size() <= index){
-+        // Ensure the list is large enough to insert at the given index
-+        while(features.size() < index){
-             features.add(null);
+-            features.add(null);
++    /** ramupin patch: React deleted this marker - drop it from the map and from our lists, whatever its index */
++    public void forgetMarker(MapMarker marker) {
++        features.remove(marker);
++        if (savedFeatures != null) {
++            savedFeatures.remove(marker);
++        }
++        Object m = marker.getFeature();
++        if (m != null) {
++            markerMap.remove(m);
++        }
++        marker.doDestroy();
++        if (m instanceof Marker) {
++            try {
++                ((Marker) m).remove();
++            } catch (Exception e) {
++                Log.w("MapView", "dropped marker remove failed: " + e.getMessage());
++            }
          }
 -        features.set(index, mapFeature);
-+        features.add(index, mapFeature);
++        safeRemoveFeatureFromAttacherGroup(marker);
++        marker.setOwnerMap(null);
      }
  
      public void addFeature(View child, int index) {
-@@ -1284,7 +1298,18 @@ public class MapView extends com.google.android.gms.maps.MapView implements Goog
+         // Our desired API is to pass up annotations/overlays as children to the mapview component.
+         // This is where we intercept them and do the appropriate underlying mapview action.
++        if (child instanceof MapFeature) {
++            detachStale((MapFeature) child);
++        }
+         if (child instanceof MapMarker) {
+             MapMarker annotation = (MapMarker) child;
++            annotation.setOwnerMap(this);
+             annotation.addToMap(markerCollection);
+             safeAddFeature(index, annotation);
+ 
+@@ -1272,19 +1349,33 @@ public class MapView extends com.google.android.gms.maps.MapView implements Goog
+         }
+     }
+ 
++    // ramupin patch: while detached the children live in savedFeatures. Fabric checks getChildAt
++    // before removeViewAt and skipped the removal when it saw nothing there
+     public int getFeatureCount() {
+-        return features.size();
++        return (savedFeatures != null ? savedFeatures : features).size();
+     }
+ 
+     public View getFeatureAt(int index) {
+-        if (index < features.size()) {
+-            return features.get(index);
++        List<MapFeature> list = savedFeatures != null ? savedFeatures : features;
++        if (index >= 0 && index < list.size()) {
++            return list.get(index);
+         }
+         return null;
      }
  
      public void removeFeatureAt(int index) {

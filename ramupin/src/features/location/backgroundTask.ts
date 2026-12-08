@@ -13,7 +13,7 @@ import {
   stopActivityUpdates,
   stopSatelliteUpdates,
 } from '../../../modules/ramupin-gps';
-import { ADAPTIVE, decideState, intervalSecFor, type MoveState } from './adaptive';
+import { ADAPTIVE, decideState, intervalSecFor, STAY_RADIUS_M, type MoveState } from './adaptive';
 import { setMovement } from './movementState';
 import i18n from '@/i18n';
 import { distanceM } from './geo';
@@ -114,7 +114,12 @@ async function handleLocations(locations: Location.LocationObject[]) {
  * 이게 없으면 앱이 되살아날 때마다 기준점이 지금 위치로 잡혀, 집을 나선 것을 놓칩니다.
  */
 const ANCHOR_KEY = 'location-stay-anchor';
-let anchor: { latitude: number; longitude: number; at?: number } | null = null;
+/**
+ * away: 이동해서 기준점을 벗어난 적이 있음. 그대로 기준점으로 돌아오면 머문 시간을 돌아온 때부터 다시 잽니다.
+ * 12-07 대표: 나갔다가 집에 돌아왔는데 '같은 자리에서 120시간' — 다른 곳에서 멈춘 적이 없으면 기준점이 그대로라
+ * 처음 도착한 시각부터 이어졌습니다
+ */
+let anchor: { latitude: number; longitude: number; at?: number; away?: boolean } | null = null;
 let anchorLoaded = false;
 
 async function loadAnchor() {
@@ -123,9 +128,14 @@ async function loadAnchor() {
   try {
     const raw = await Storage.getItem(ANCHOR_KEY);
     if (!raw) return;
-    const parsed = JSON.parse(raw) as { latitude?: unknown; longitude?: unknown; at?: unknown };
+    const parsed = JSON.parse(raw) as { latitude?: unknown; longitude?: unknown; at?: unknown; away?: unknown };
     if (typeof parsed.latitude === 'number' && typeof parsed.longitude === 'number') {
-      anchor = { latitude: parsed.latitude, longitude: parsed.longitude, ...(typeof parsed.at === 'number' ? { at: parsed.at } : {}) };
+      anchor = {
+        latitude: parsed.latitude,
+        longitude: parsed.longitude,
+        ...(typeof parsed.at === 'number' ? { at: parsed.at } : {}),
+        ...(parsed.away === true ? { away: true } : {}),
+      };
     }
   } catch {
     // 못 읽으면 다음 정지 판정 때 다시 잡힙니다
@@ -135,6 +145,10 @@ async function loadAnchor() {
 async function setAnchor(location: MyLocation) {
   // 기준점을 옮긴 시각 = 그 자리에 도착한 시각. 지도 마커의 "같은 자리에서 N분" 에 씁니다
   anchor = { latitude: location.latitude, longitude: location.longitude, at: Date.now() };
+  await saveAnchor();
+}
+
+async function saveAnchor() {
   try {
     await Storage.setItem(ANCHOR_KEY, JSON.stringify(anchor));
   } catch (e) {
@@ -151,12 +165,13 @@ async function currentState(latest: MyLocation, policy: PolicySnapshot): Promise
     isSosActive(),
     isNearGeofence(latest),
   ]);
+  const fromAnchorM = anchor ? distanceM(anchor, latest) : null;
   const { state, reanchor, moving } = decideState({
     speedKmh: latest.speedKmh,
     battery: battery.level,
     charging: battery.charging,
     activity: getActivity(),
-    distanceFromAnchorM: anchor ? distanceM(anchor, latest) : null,
+    distanceFromAnchorM: fromAnchorM,
     lowBatteryPercent: policy.lowBatteryPercent,
     nearGeofence,
     watched,
@@ -164,6 +179,17 @@ async function currentState(latest: MyLocation, policy: PolicySnapshot): Promise
   });
   // 기준점이 아직 없거나, 다른 곳에 도착해 자리를 잡았으면 지금 위치로 옮깁니다
   if (!anchor || reanchor) await setAnchor(latest);
+  else {
+    const left = fromAnchorM != null && fromAnchorM >= STAY_RADIUS_M;
+    // 실제로 이동하며 자리를 벗어났으면 표시해 두고, 그 자리로 돌아오면 머문 시간을 지금부터 다시 잽니다
+    if (moving && left && !anchor.away) {
+      anchor = { ...anchor, away: true };
+      await saveAnchor();
+    } else if (!left && anchor.away) {
+      anchor = { latitude: anchor.latitude, longitude: anchor.longitude, at: Date.now() };
+      await saveAnchor();
+    }
+  }
   setMovement(moving);
   return state;
 }

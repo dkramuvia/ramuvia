@@ -169,7 +169,11 @@ export default function ScheduledMessagesScreen() {
         cancelLabel={t('common.cancel')}
         onCancel={() => setDeleting(null)}
         confirmLabel={t('common.delete')}
-        onConfirm={() => deleting && remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
+        onConfirm={() => {
+          // 바로 닫습니다. 목록에서는 이미 빠지고, 실패하면 되돌리며 알림을 띄웁니다 (useRemoveScheduledMessage)
+          if (deleting) remove.mutate(deleting.id);
+          setDeleting(null);
+        }}
       />
     </Screen>
   );

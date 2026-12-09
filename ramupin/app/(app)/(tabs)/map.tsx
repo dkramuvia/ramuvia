@@ -26,7 +26,7 @@ import { AppMapView, useMapProvider, type AppMapViewHandle, type MapCircleItem, 
 import { BADGE_BOTTOM_GAP, BadgeMarker, badgeAnchor } from '@/features/map/BadgeMarker';
 import { centerOf, clusterByDistance, overlapDistanceM, spreadM } from '@/features/map/cluster';
 import { StreetViewWeb } from '@/features/map/StreetViewWeb';
-import { personPin } from '@/features/map/PinMarker';
+import { PIN, personPin } from '@/features/map/PinMarker';
 import { badgeSprite } from '@/features/map/spriteClock';
 import { SPRITES } from '@/features/map/sprites';
 import { statusText, type MovementStatus } from '@/features/map/statusText';
@@ -131,6 +131,11 @@ export default function MapScreen() {
    * 손으로 지도를 움직이거나 친구를 활성화하면 꺼지고, 나의 위치 버튼으로 다시 켭니다
    */
   const [following, setFollowing] = useState(true);
+  /**
+   * 로드뷰 고르기 (피그마 v3.3): 로드뷰 버튼을 누르면 켜지고, 그동안 지도에서 누른 곳의 로드뷰를 엽니다.
+   * 로드뷰에서 뒤로 오면 그대로 켜져 있어 다른 곳을 또 누를 수 있고, 버튼을 다시 누르면 꺼집니다
+   */
+  const [roadviewPick, setRoadviewPick] = useState(false);
   // 세 손가락 두드림 SOS: 두드린 시각들과, 지금 닿아 있는 손가락 묶음(처음 닿은 시각·위치, 세 손가락이 됐는지, 움직였는지)
   const sosTaps = useRef<number[]>([]);
   const sosTouch = useRef<{ startedAt: number; points: Map<string, { x: number; y: number }>; fingers: number; moved: boolean } | null>(null);
@@ -332,11 +337,6 @@ export default function MapScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [activeId, !!activeFriend?.location],
   );
-  const streetViewTarget = activeFriend?.location
-    ? { latitude: activeFriend.location.latitude, longitude: activeFriend.location.longitude, name: activeFriend.nickname }
-    : location
-      ? { latitude: location.latitude, longitude: location.longitude, name: areaName ?? '' }
-      : null;
 
   // 내가 지금 자리에 언제부터 있었는지. 수집이 기기에 적어 둔 값이라 서버를 거치지 않습니다
   const [myStayedSince, setMyStayedSince] = useState<string | null>(null);
@@ -396,7 +396,8 @@ export default function MapScreen() {
       // 배지·이름 핀 색: 다크(지도든 앱이든)면 모두 검정, 라이트면 모두 흰색 (대표님 10-12).
       // 예전에는 라이트에서도 활성화된 사람만 흰색이고 나머지는 검정이었습니다
       const 색 = mapIsDark || appIsDark ? 'dark' : 'light';
-      const 핀 = personPin({ name: p.name, avatarUrl: p.avatarUrl, active: 활성, tone: 색 });
+      // 내 핀은 조금 크게 (피그마 v3.3). 배지는 핀 높이에 맞춰 띄웁니다
+      const { pinHeight, ...핀 } = personPin({ name: p.name, avatarUrl: p.avatarUrl, active: 활성, tone: 색, large: p.isMe });
       // 활성화된 사람 발밑에 레이더 파동 (피그마 지도 메인 550, 114dp 동심원). 핀 꼬리 끝이 가운데
       if (활성) {
         // id 를 사람마다 바꾸지 않습니다. 활성화한 사람이 바뀌어도 마커를 떼었다 붙이지 않고 자리만 옮깁니다 (대표 리포트 4)
@@ -410,8 +411,8 @@ export default function MapScreen() {
         coordinate: p.coordinate,
         zIndex: 높이 + 1,
         // 핀 꼭대기 위 12dp 에 배지 바닥 (anchor 는 재기 전 짐작값)
-        anchor: badgeAnchor(),
-        lift: BADGE_BOTTOM_GAP,
+        anchor: badgeAnchor(pinHeight - PIN.height),
+        lift: BADGE_BOTTOM_GAP + pinHeight - PIN.height,
         // 이 값이 바뀔 때만 배지를 다시 굽습니다 (TrackedMarker 설명 참고)
         trackKey: `${p.status.kind}|${p.status.text}|${p.battery ?? ''}|${색}`,
         children: <BadgeMarker status={p.status} battery={p.battery} tone={색} who={p.id} />,
@@ -584,7 +585,13 @@ export default function MapScreen() {
         markers={allMarkers}
         circles={circles}
         // 빈 곳을 누르면 다시 나를 활성화. 누가 눌렸는지는 지도가 판정합니다 (GoogleMapImpl useMarkerPress)
-        onPress={() => {
+        onPress={(point) => {
+          if (roadviewPick && point) {
+            void mapRef.current?.unproject(point).then((at) => {
+              if (at) router.push({ pathname: '/street-view', params: { lat: at.latitude, lng: at.longitude } });
+            });
+            return;
+          }
           setActiveId('me');
           setClusterPick(null);
           setHospitalPick(null);
@@ -662,17 +669,17 @@ export default function MapScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('map.streetView')}
-              disabled={!streetViewTarget}
-              onPress={() =>
-                streetViewTarget &&
-                (can('premiumMap')
-                  ? router.push({
-                      pathname: '/street-view',
-                      params: { lat: streetViewTarget.latitude, lng: streetViewTarget.longitude, name: streetViewTarget.name },
-                    })
-                  : showToast(t('streetView.premiumOnly', { plan: PLAN_NAMES[minPlanFor('premiumMap')] })))
-              }
-              style={({ pressed }) => [styles.clayButton, !streetViewTarget && styles.disabled, pressed && styles.pressed]}
+              accessibilityState={{ selected: roadviewPick }}
+              onPress={() => {
+                if (!can('premiumMap')) {
+                  showToast(t('streetView.premiumOnly', { plan: PLAN_NAMES[minPlanFor('premiumMap')] }));
+                  return;
+                }
+                // 예전에는 나(또는 고른 친구) 자리의 로드뷰만 바로 열었습니다. 이제 지도에서 볼 곳을 누릅니다
+                if (!roadviewPick) showToast(t('map.streetViewPick'));
+                setRoadviewPick(!roadviewPick);
+              }}
+              style={({ pressed }) => [styles.clayButton, roadviewPick && styles.clayButtonOn, pressed && styles.pressed]}
             >
               <Image source={ICON_STREET_VIEW} style={styles.clayIcon} />
             </Pressable>
@@ -759,7 +766,7 @@ export default function MapScreen() {
           )
         }
         header={
-          // 친구 추가는 People 에서만 합니다 (대표 리포트 16). 새 친구 요청 표시(N)는 요청 목록으로 갑니다
+          // 새 친구 요청 표시(N)는 요청 목록으로 갑니다. 오른쪽 '친구추가' 는 피그마 v3.3 (처음 쓰는 사람이 설정까지 찾아가지 않게)
           <View style={styles.sheetHeader}>
             <View style={styles.friendsTitle}>
               <Ionicons name="people-outline" size={20} color={colors.text} />
@@ -772,6 +779,10 @@ export default function MapScreen() {
                 </Pressable>
               ) : null}
             </View>
+            <Pressable accessibilityRole="button" onPress={() => router.push('/friends/add')} hitSlop={10} style={styles.addFriend}>
+              <Ionicons name="person-add-outline" size={16} color={colors.text} />
+              <AppText variant="body2">{t('map.addFriend')}</AppText>
+            </Pressable>
           </View>
         }
       >
@@ -960,6 +971,8 @@ const useStyles = makeStyles((colors) => ({
   sosBanner: { paddingHorizontal: layout.screenPadding },
   sosIcon: { width: 88, height: 88 },
   clayButton: { width: 72, height: 72, marginRight: -6 },
+  // 로드뷰 고르기 중: 버튼 둘레에 파란 고리
+  clayButtonOn: { borderRadius: 36, borderWidth: 3, borderColor: colors.primary },
   clayIcon: { width: 72, height: 72 },
   pressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },
@@ -982,6 +995,7 @@ const useStyles = makeStyles((colors) => ({
     paddingHorizontal: 18,
   },
   friendsTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  addFriend: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   newBadge: {
     minWidth: 18,
     height: 18,

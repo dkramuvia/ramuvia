@@ -16,7 +16,7 @@ const 이름들 = readdirSync(join(뿌리, 'assets/avatars'))
 const 줄 = 이름들
   .map(
     (n) =>
-      `  '${n}': { normal: require('../../../assets/avatars/marker/${n}.png'), me: require('../../../assets/avatars/marker/${n}-me.png') },`,
+      `  '${n}': { normal: require('../../../assets/avatars/marker/${n}.png'), me: require('../../../assets/avatars/marker/${n}-me.png'), lg: require('../../../assets/avatars/marker/${n}-lg.png'), meLg: require('../../../assets/avatars/marker/${n}-me-lg.png') },`,
   )
   .join('\n');
 
@@ -36,7 +36,7 @@ const 내용 = `/**
  */
 const PREFIX = 'avatar:';
 
-const MARKER: Record<string, { normal: number; me: number }> = {
+const MARKER: Record<string, { normal: number; me: number; lg: number; meLg: number }> = {
 ${줄}
 };
 
@@ -44,10 +44,12 @@ ${줄}
  * 캐릭터 키를 마커용 그림으로 바꿉니다.
  * 캐릭터가 아니면(올린 사진이거나 없음) undefined — 그때는 이름 핀으로 갑니다 (PinMarker.tsx).
  */
-export function markerAvatarSource(avatarUrl: string | undefined, isMe: boolean): number | undefined {
+export function markerAvatarSource(avatarUrl: string | undefined, isMe: boolean, large = false): number | undefined {
   if (!avatarUrl?.startsWith(PREFIX)) return undefined;
   const entry = MARKER[avatarUrl.slice(PREFIX.length)];
   if (!entry) return undefined;
+  // isMe 는 '활성화(파란 테두리)', large 는 지도 메인의 내 핀 (1.25배, PinMarker MY_PIN_SCALE)
+  if (large) return isMe ? entry.meLg : entry.lg;
   return isMe ? entry.me : entry.normal;
 }
 `;

@@ -159,7 +159,17 @@ export const COMPARE_ROWS: CompareRow[] = [
 
 function formatStorage(mb: number): string | boolean {
   if (!mb) return false;
-  return mb >= 1024 ? `${Math.round(mb / 1024)}GB` : `${mb}MB`;
+  return storageLevel(mb);
+}
+
+/**
+ * 사진 공유 용량은 단계 글자로만 적습니다 (피그마 v3.3 대표 메모: 숫자로 정하면 나중에 바꾸기 어렵다).
+ * 실제 한도(MB)는 서버 정책 photoStorageMb 그대로입니다
+ */
+export function storageLevel(mb: number): 'SMALL' | 'MEDIUM' | 'LARGE' {
+  if (mb >= 5120) return 'LARGE';
+  if (mb >= 1024) return 'MEDIUM';
+  return 'SMALL';
 }
 
 /**

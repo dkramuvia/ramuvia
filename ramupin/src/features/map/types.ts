@@ -94,7 +94,8 @@ export interface MapImplProps {
   circles?: MapCircleItem[];
   polylines?: MapPolylineItem[];
   padding?: MapPadding;
-  onPress?: () => void;
+  /** 빈 곳 누름. point = 누른 자리(지도 기준 dp, unproject 로 좌표로 바꿈). 모르면 없음 */
+  onPress?: (point?: { x: number; y: number }) => void;
   /** false = 움직일 수 없는 미리보기 지도 */
   interactive?: boolean;
   /** 지도 이동이 끝났을 때 화면 중앙 좌표 (핀 고정형 장소 선택) */

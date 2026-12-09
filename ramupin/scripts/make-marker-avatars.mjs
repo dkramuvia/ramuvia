@@ -10,7 +10,8 @@
 // **모양** (피그마 `Component 20` · 속성 1=사진/아바타, 2026-10-07)
 //   40dp 원 + 아래로 뾰족한 꼬리(12×16dp). 전체 40×52dp, **꼬리 끝이 위치 좌표**입니다.
 //
-// 결과: assets/avatars/marker/<이름>@3x.png (회색 테두리), <이름>-me@3x.png (강조색 테두리)
+// 결과: assets/avatars/marker/<이름>@3x.png (회색 테두리), <이름>-me@3x.png (강조색 테두리),
+//       내 핀용 1.25배 <이름>-lg@3x.png, <이름>-me-lg@3x.png
 import { readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,11 +28,16 @@ const 결과폴더 = join(원본폴더, 'marker');
  * 앱 쪽 같은 값: src/features/map/PinMarker.tsx 의 PIN
  */
 const 배율 = 3;
-const 너비 = 40 * 배율;
-const 높이 = 52 * 배율;
-const 지름 = 40 * 배율;
-/** 꼬리: 위쪽 너비 12dp (x 14~26), 위 끝 y 36dp, 뾰족한 끝 y 52dp */
-const 꼬리 = { 왼쪽: 14 * 배율, 오른쪽: 26 * 배율, 위: 36 * 배율, 끝: 52 * 배율 };
+/** 내 핀은 1.25배 (피그마 v3.3 대표 요청 '내 아이콘이 좀 크게'). 앱 쪽 같은 값: PinMarker.tsx 의 MY_PIN_SCALE */
+const 내핀배율 = 1.25;
+let 너비, 높이, 지름, 꼬리;
+/** 핀 크기를 k 배로 맞춥니다. 꼬리: 위쪽 너비 12dp (x 14~26), 위 끝 y 36dp, 뾰족한 끝 y 52dp */
+function 크기(k) {
+  너비 = Math.round(40 * k * 배율);
+  높이 = Math.round(52 * k * 배율);
+  지름 = 너비;
+  꼬리 = { 왼쪽: 14 * k * 배율, 오른쪽: 26 * k * 배율, 위: 36 * k * 배율, 끝: 52 * k * 배율 };
+}
 
 /** 피그마 값: 바탕 #f5f5f5 위 테두리 #e5e5e5 1dp. 꼬리도 #e5e5e5 */
 const 회색 = [0xe5, 0xe5, 0xe5];
@@ -90,7 +96,8 @@ if (파일들.length === 0) throw new Error(`${원본폴더} 에 캐릭터 그�
 let 만든수 = 0;
 for (const 파일 of 파일들) {
   const 이름 = 파일.replace(/\.[^.]+$/, '');
-  for (const [붙임, 색, 두께] of [['', 회색, 1], ['-me', 강조, 2]]) {
+  for (const [붙임, 색, 두께, k] of [['', 회색, 1, 1], ['-me', 강조, 2, 1], ['-lg', 회색, 1, 내핀배율], ['-me-lg', 강조, 2, 내핀배율]]) {
+    크기(k);
     const 원본 = await Jimp.read(join(원본폴더, 파일));
     원본.cover({ w: 지름, h: 지름 });
     // 파일 이름의 @3x 가 '3배 화면용 그림' 이라는 표시입니다. 없으면 배포용 앱에서 안드로이드가 1배 그림으로 보고
@@ -100,4 +107,4 @@ for (const 파일 of 파일들) {
   }
 }
 
-console.log(`${만든수}개 만들었습니다 → assets/avatars/marker/ (${너비}x${높이}px)`);
+console.log(`${만든수}개 만들었습니다 → assets/avatars/marker/`);

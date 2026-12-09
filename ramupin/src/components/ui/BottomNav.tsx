@@ -21,15 +21,18 @@ const TABS: { name: TabName; icon: number }[] = [
   { name: 'people', icon: require('../../../assets/icons/tab-people.png') },
 ];
 
-/** 막대 높이 150 → 63, 양옆 27 → 11, 아래 31 → 13 */
-const BAR_HEIGHT = 63;
+/**
+ * 피그마 v3.3 대표 요청('하단 메뉴 크기·위치는 개발자 기준으로'): 아이콘이 알약을 꽉 채워 답답하고
+ * 막대가 지도를 많이 가려서 막대를 낮추고 아이콘을 줄였습니다.
+ * 예전 값(피그마 v3.1 ÷2.37): 막대 63, 아래 13, 알약 118×46, 아이콘 42
+ */
+const BAR_HEIGHT = 56;
 const BAR_SIDE = 11;
-const BAR_BOTTOM = 13;
-/** 고른 탭 알약 280×110 → 118×46, 아이콘 100 → 42 */
-const PILL_WIDTH = 118;
-const BAR_PADDING = 9;
-const PILL_HEIGHT = 46;
-const ICON = 42;
+const BAR_BOTTOM = 10;
+const PILL_WIDTH = 104;
+const BAR_PADDING = 7;
+const PILL_HEIGHT = 42;
+const ICON = 30;
 
 interface BottomNavProps {
   active: TabName;

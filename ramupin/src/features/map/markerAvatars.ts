@@ -14,54 +14,56 @@
  */
 const PREFIX = 'avatar:';
 
-const MARKER: Record<string, { normal: number; me: number }> = {
-  'boy-01': { normal: require('../../../assets/avatars/marker/boy-01.png'), me: require('../../../assets/avatars/marker/boy-01-me.png') },
-  'boy-02': { normal: require('../../../assets/avatars/marker/boy-02.png'), me: require('../../../assets/avatars/marker/boy-02-me.png') },
-  'boy-03': { normal: require('../../../assets/avatars/marker/boy-03.png'), me: require('../../../assets/avatars/marker/boy-03-me.png') },
-  'boy-04': { normal: require('../../../assets/avatars/marker/boy-04.png'), me: require('../../../assets/avatars/marker/boy-04-me.png') },
-  'boy-05': { normal: require('../../../assets/avatars/marker/boy-05.png'), me: require('../../../assets/avatars/marker/boy-05-me.png') },
-  'boy-06': { normal: require('../../../assets/avatars/marker/boy-06.png'), me: require('../../../assets/avatars/marker/boy-06-me.png') },
-  'boy-07': { normal: require('../../../assets/avatars/marker/boy-07.png'), me: require('../../../assets/avatars/marker/boy-07-me.png') },
-  'boy-08': { normal: require('../../../assets/avatars/marker/boy-08.png'), me: require('../../../assets/avatars/marker/boy-08-me.png') },
-  'boy-09': { normal: require('../../../assets/avatars/marker/boy-09.png'), me: require('../../../assets/avatars/marker/boy-09-me.png') },
-  'boy-10': { normal: require('../../../assets/avatars/marker/boy-10.png'), me: require('../../../assets/avatars/marker/boy-10-me.png') },
-  'boy-11': { normal: require('../../../assets/avatars/marker/boy-11.png'), me: require('../../../assets/avatars/marker/boy-11-me.png') },
-  'boy-12': { normal: require('../../../assets/avatars/marker/boy-12.png'), me: require('../../../assets/avatars/marker/boy-12-me.png') },
-  'boy-13': { normal: require('../../../assets/avatars/marker/boy-13.png'), me: require('../../../assets/avatars/marker/boy-13-me.png') },
-  'boy-14': { normal: require('../../../assets/avatars/marker/boy-14.png'), me: require('../../../assets/avatars/marker/boy-14-me.png') },
-  'boy-15': { normal: require('../../../assets/avatars/marker/boy-15.png'), me: require('../../../assets/avatars/marker/boy-15-me.png') },
-  'boy-16': { normal: require('../../../assets/avatars/marker/boy-16.png'), me: require('../../../assets/avatars/marker/boy-16-me.png') },
-  'boy-17': { normal: require('../../../assets/avatars/marker/boy-17.png'), me: require('../../../assets/avatars/marker/boy-17-me.png') },
-  'boy-18': { normal: require('../../../assets/avatars/marker/boy-18.png'), me: require('../../../assets/avatars/marker/boy-18-me.png') },
-  'girl-01': { normal: require('../../../assets/avatars/marker/girl-01.png'), me: require('../../../assets/avatars/marker/girl-01-me.png') },
-  'girl-02': { normal: require('../../../assets/avatars/marker/girl-02.png'), me: require('../../../assets/avatars/marker/girl-02-me.png') },
-  'girl-03': { normal: require('../../../assets/avatars/marker/girl-03.png'), me: require('../../../assets/avatars/marker/girl-03-me.png') },
-  'girl-04': { normal: require('../../../assets/avatars/marker/girl-04.png'), me: require('../../../assets/avatars/marker/girl-04-me.png') },
-  'girl-05': { normal: require('../../../assets/avatars/marker/girl-05.png'), me: require('../../../assets/avatars/marker/girl-05-me.png') },
-  'girl-06': { normal: require('../../../assets/avatars/marker/girl-06.png'), me: require('../../../assets/avatars/marker/girl-06-me.png') },
-  'girl-07': { normal: require('../../../assets/avatars/marker/girl-07.png'), me: require('../../../assets/avatars/marker/girl-07-me.png') },
-  'girl-08': { normal: require('../../../assets/avatars/marker/girl-08.png'), me: require('../../../assets/avatars/marker/girl-08-me.png') },
-  'girl-09': { normal: require('../../../assets/avatars/marker/girl-09.png'), me: require('../../../assets/avatars/marker/girl-09-me.png') },
-  'girl-10': { normal: require('../../../assets/avatars/marker/girl-10.png'), me: require('../../../assets/avatars/marker/girl-10-me.png') },
-  'girl-11': { normal: require('../../../assets/avatars/marker/girl-11.png'), me: require('../../../assets/avatars/marker/girl-11-me.png') },
-  'girl-12': { normal: require('../../../assets/avatars/marker/girl-12.png'), me: require('../../../assets/avatars/marker/girl-12-me.png') },
-  'girl-13': { normal: require('../../../assets/avatars/marker/girl-13.png'), me: require('../../../assets/avatars/marker/girl-13-me.png') },
-  'girl-14': { normal: require('../../../assets/avatars/marker/girl-14.png'), me: require('../../../assets/avatars/marker/girl-14-me.png') },
-  'girl-15': { normal: require('../../../assets/avatars/marker/girl-15.png'), me: require('../../../assets/avatars/marker/girl-15-me.png') },
-  'girl-16': { normal: require('../../../assets/avatars/marker/girl-16.png'), me: require('../../../assets/avatars/marker/girl-16-me.png') },
-  'girl-17': { normal: require('../../../assets/avatars/marker/girl-17.png'), me: require('../../../assets/avatars/marker/girl-17-me.png') },
-  'girl-18': { normal: require('../../../assets/avatars/marker/girl-18.png'), me: require('../../../assets/avatars/marker/girl-18-me.png') },
-  'girl-19': { normal: require('../../../assets/avatars/marker/girl-19.png'), me: require('../../../assets/avatars/marker/girl-19-me.png') },
-  'girl-20': { normal: require('../../../assets/avatars/marker/girl-20.png'), me: require('../../../assets/avatars/marker/girl-20-me.png') },
+const MARKER: Record<string, { normal: number; me: number; lg: number; meLg: number }> = {
+  'boy-01': { normal: require('../../../assets/avatars/marker/boy-01.png'), me: require('../../../assets/avatars/marker/boy-01-me.png'), lg: require('../../../assets/avatars/marker/boy-01-lg.png'), meLg: require('../../../assets/avatars/marker/boy-01-me-lg.png') },
+  'boy-02': { normal: require('../../../assets/avatars/marker/boy-02.png'), me: require('../../../assets/avatars/marker/boy-02-me.png'), lg: require('../../../assets/avatars/marker/boy-02-lg.png'), meLg: require('../../../assets/avatars/marker/boy-02-me-lg.png') },
+  'boy-03': { normal: require('../../../assets/avatars/marker/boy-03.png'), me: require('../../../assets/avatars/marker/boy-03-me.png'), lg: require('../../../assets/avatars/marker/boy-03-lg.png'), meLg: require('../../../assets/avatars/marker/boy-03-me-lg.png') },
+  'boy-04': { normal: require('../../../assets/avatars/marker/boy-04.png'), me: require('../../../assets/avatars/marker/boy-04-me.png'), lg: require('../../../assets/avatars/marker/boy-04-lg.png'), meLg: require('../../../assets/avatars/marker/boy-04-me-lg.png') },
+  'boy-05': { normal: require('../../../assets/avatars/marker/boy-05.png'), me: require('../../../assets/avatars/marker/boy-05-me.png'), lg: require('../../../assets/avatars/marker/boy-05-lg.png'), meLg: require('../../../assets/avatars/marker/boy-05-me-lg.png') },
+  'boy-06': { normal: require('../../../assets/avatars/marker/boy-06.png'), me: require('../../../assets/avatars/marker/boy-06-me.png'), lg: require('../../../assets/avatars/marker/boy-06-lg.png'), meLg: require('../../../assets/avatars/marker/boy-06-me-lg.png') },
+  'boy-07': { normal: require('../../../assets/avatars/marker/boy-07.png'), me: require('../../../assets/avatars/marker/boy-07-me.png'), lg: require('../../../assets/avatars/marker/boy-07-lg.png'), meLg: require('../../../assets/avatars/marker/boy-07-me-lg.png') },
+  'boy-08': { normal: require('../../../assets/avatars/marker/boy-08.png'), me: require('../../../assets/avatars/marker/boy-08-me.png'), lg: require('../../../assets/avatars/marker/boy-08-lg.png'), meLg: require('../../../assets/avatars/marker/boy-08-me-lg.png') },
+  'boy-09': { normal: require('../../../assets/avatars/marker/boy-09.png'), me: require('../../../assets/avatars/marker/boy-09-me.png'), lg: require('../../../assets/avatars/marker/boy-09-lg.png'), meLg: require('../../../assets/avatars/marker/boy-09-me-lg.png') },
+  'boy-10': { normal: require('../../../assets/avatars/marker/boy-10.png'), me: require('../../../assets/avatars/marker/boy-10-me.png'), lg: require('../../../assets/avatars/marker/boy-10-lg.png'), meLg: require('../../../assets/avatars/marker/boy-10-me-lg.png') },
+  'boy-11': { normal: require('../../../assets/avatars/marker/boy-11.png'), me: require('../../../assets/avatars/marker/boy-11-me.png'), lg: require('../../../assets/avatars/marker/boy-11-lg.png'), meLg: require('../../../assets/avatars/marker/boy-11-me-lg.png') },
+  'boy-12': { normal: require('../../../assets/avatars/marker/boy-12.png'), me: require('../../../assets/avatars/marker/boy-12-me.png'), lg: require('../../../assets/avatars/marker/boy-12-lg.png'), meLg: require('../../../assets/avatars/marker/boy-12-me-lg.png') },
+  'boy-13': { normal: require('../../../assets/avatars/marker/boy-13.png'), me: require('../../../assets/avatars/marker/boy-13-me.png'), lg: require('../../../assets/avatars/marker/boy-13-lg.png'), meLg: require('../../../assets/avatars/marker/boy-13-me-lg.png') },
+  'boy-14': { normal: require('../../../assets/avatars/marker/boy-14.png'), me: require('../../../assets/avatars/marker/boy-14-me.png'), lg: require('../../../assets/avatars/marker/boy-14-lg.png'), meLg: require('../../../assets/avatars/marker/boy-14-me-lg.png') },
+  'boy-15': { normal: require('../../../assets/avatars/marker/boy-15.png'), me: require('../../../assets/avatars/marker/boy-15-me.png'), lg: require('../../../assets/avatars/marker/boy-15-lg.png'), meLg: require('../../../assets/avatars/marker/boy-15-me-lg.png') },
+  'boy-16': { normal: require('../../../assets/avatars/marker/boy-16.png'), me: require('../../../assets/avatars/marker/boy-16-me.png'), lg: require('../../../assets/avatars/marker/boy-16-lg.png'), meLg: require('../../../assets/avatars/marker/boy-16-me-lg.png') },
+  'boy-17': { normal: require('../../../assets/avatars/marker/boy-17.png'), me: require('../../../assets/avatars/marker/boy-17-me.png'), lg: require('../../../assets/avatars/marker/boy-17-lg.png'), meLg: require('../../../assets/avatars/marker/boy-17-me-lg.png') },
+  'boy-18': { normal: require('../../../assets/avatars/marker/boy-18.png'), me: require('../../../assets/avatars/marker/boy-18-me.png'), lg: require('../../../assets/avatars/marker/boy-18-lg.png'), meLg: require('../../../assets/avatars/marker/boy-18-me-lg.png') },
+  'girl-01': { normal: require('../../../assets/avatars/marker/girl-01.png'), me: require('../../../assets/avatars/marker/girl-01-me.png'), lg: require('../../../assets/avatars/marker/girl-01-lg.png'), meLg: require('../../../assets/avatars/marker/girl-01-me-lg.png') },
+  'girl-02': { normal: require('../../../assets/avatars/marker/girl-02.png'), me: require('../../../assets/avatars/marker/girl-02-me.png'), lg: require('../../../assets/avatars/marker/girl-02-lg.png'), meLg: require('../../../assets/avatars/marker/girl-02-me-lg.png') },
+  'girl-03': { normal: require('../../../assets/avatars/marker/girl-03.png'), me: require('../../../assets/avatars/marker/girl-03-me.png'), lg: require('../../../assets/avatars/marker/girl-03-lg.png'), meLg: require('../../../assets/avatars/marker/girl-03-me-lg.png') },
+  'girl-04': { normal: require('../../../assets/avatars/marker/girl-04.png'), me: require('../../../assets/avatars/marker/girl-04-me.png'), lg: require('../../../assets/avatars/marker/girl-04-lg.png'), meLg: require('../../../assets/avatars/marker/girl-04-me-lg.png') },
+  'girl-05': { normal: require('../../../assets/avatars/marker/girl-05.png'), me: require('../../../assets/avatars/marker/girl-05-me.png'), lg: require('../../../assets/avatars/marker/girl-05-lg.png'), meLg: require('../../../assets/avatars/marker/girl-05-me-lg.png') },
+  'girl-06': { normal: require('../../../assets/avatars/marker/girl-06.png'), me: require('../../../assets/avatars/marker/girl-06-me.png'), lg: require('../../../assets/avatars/marker/girl-06-lg.png'), meLg: require('../../../assets/avatars/marker/girl-06-me-lg.png') },
+  'girl-07': { normal: require('../../../assets/avatars/marker/girl-07.png'), me: require('../../../assets/avatars/marker/girl-07-me.png'), lg: require('../../../assets/avatars/marker/girl-07-lg.png'), meLg: require('../../../assets/avatars/marker/girl-07-me-lg.png') },
+  'girl-08': { normal: require('../../../assets/avatars/marker/girl-08.png'), me: require('../../../assets/avatars/marker/girl-08-me.png'), lg: require('../../../assets/avatars/marker/girl-08-lg.png'), meLg: require('../../../assets/avatars/marker/girl-08-me-lg.png') },
+  'girl-09': { normal: require('../../../assets/avatars/marker/girl-09.png'), me: require('../../../assets/avatars/marker/girl-09-me.png'), lg: require('../../../assets/avatars/marker/girl-09-lg.png'), meLg: require('../../../assets/avatars/marker/girl-09-me-lg.png') },
+  'girl-10': { normal: require('../../../assets/avatars/marker/girl-10.png'), me: require('../../../assets/avatars/marker/girl-10-me.png'), lg: require('../../../assets/avatars/marker/girl-10-lg.png'), meLg: require('../../../assets/avatars/marker/girl-10-me-lg.png') },
+  'girl-11': { normal: require('../../../assets/avatars/marker/girl-11.png'), me: require('../../../assets/avatars/marker/girl-11-me.png'), lg: require('../../../assets/avatars/marker/girl-11-lg.png'), meLg: require('../../../assets/avatars/marker/girl-11-me-lg.png') },
+  'girl-12': { normal: require('../../../assets/avatars/marker/girl-12.png'), me: require('../../../assets/avatars/marker/girl-12-me.png'), lg: require('../../../assets/avatars/marker/girl-12-lg.png'), meLg: require('../../../assets/avatars/marker/girl-12-me-lg.png') },
+  'girl-13': { normal: require('../../../assets/avatars/marker/girl-13.png'), me: require('../../../assets/avatars/marker/girl-13-me.png'), lg: require('../../../assets/avatars/marker/girl-13-lg.png'), meLg: require('../../../assets/avatars/marker/girl-13-me-lg.png') },
+  'girl-14': { normal: require('../../../assets/avatars/marker/girl-14.png'), me: require('../../../assets/avatars/marker/girl-14-me.png'), lg: require('../../../assets/avatars/marker/girl-14-lg.png'), meLg: require('../../../assets/avatars/marker/girl-14-me-lg.png') },
+  'girl-15': { normal: require('../../../assets/avatars/marker/girl-15.png'), me: require('../../../assets/avatars/marker/girl-15-me.png'), lg: require('../../../assets/avatars/marker/girl-15-lg.png'), meLg: require('../../../assets/avatars/marker/girl-15-me-lg.png') },
+  'girl-16': { normal: require('../../../assets/avatars/marker/girl-16.png'), me: require('../../../assets/avatars/marker/girl-16-me.png'), lg: require('../../../assets/avatars/marker/girl-16-lg.png'), meLg: require('../../../assets/avatars/marker/girl-16-me-lg.png') },
+  'girl-17': { normal: require('../../../assets/avatars/marker/girl-17.png'), me: require('../../../assets/avatars/marker/girl-17-me.png'), lg: require('../../../assets/avatars/marker/girl-17-lg.png'), meLg: require('../../../assets/avatars/marker/girl-17-me-lg.png') },
+  'girl-18': { normal: require('../../../assets/avatars/marker/girl-18.png'), me: require('../../../assets/avatars/marker/girl-18-me.png'), lg: require('../../../assets/avatars/marker/girl-18-lg.png'), meLg: require('../../../assets/avatars/marker/girl-18-me-lg.png') },
+  'girl-19': { normal: require('../../../assets/avatars/marker/girl-19.png'), me: require('../../../assets/avatars/marker/girl-19-me.png'), lg: require('../../../assets/avatars/marker/girl-19-lg.png'), meLg: require('../../../assets/avatars/marker/girl-19-me-lg.png') },
+  'girl-20': { normal: require('../../../assets/avatars/marker/girl-20.png'), me: require('../../../assets/avatars/marker/girl-20-me.png'), lg: require('../../../assets/avatars/marker/girl-20-lg.png'), meLg: require('../../../assets/avatars/marker/girl-20-me-lg.png') },
 };
 
 /**
  * 캐릭터 키를 마커용 그림으로 바꿉니다.
  * 캐릭터가 아니면(올린 사진이거나 없음) undefined — 그때는 이름 핀으로 갑니다 (PinMarker.tsx).
  */
-export function markerAvatarSource(avatarUrl: string | undefined, isMe: boolean): number | undefined {
+export function markerAvatarSource(avatarUrl: string | undefined, isMe: boolean, large = false): number | undefined {
   if (!avatarUrl?.startsWith(PREFIX)) return undefined;
   const entry = MARKER[avatarUrl.slice(PREFIX.length)];
   if (!entry) return undefined;
+  // isMe 는 '활성화(파란 테두리)', large 는 지도 메인의 내 핀 (1.25배, PinMarker MY_PIN_SCALE)
+  if (large) return isMe ? entry.meLg : entry.lg;
   return isMe ? entry.me : entry.normal;
 }

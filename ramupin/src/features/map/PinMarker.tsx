@@ -23,6 +23,13 @@ export const PIN = {
   badgeGap: 12,
 } as const;
 
+/**
+ * 지도 메인의 내 핀 배율 (피그마 v3.3 대표 요청 '내 아이콘이 좀 크게', 크기는 개발자 판단).
+ * 캐릭터 핀 그림은 scripts/make-marker-avatars.mjs 의 내핀배율 과 같아야 합니다.
+ * 사진 프로필 핀(서버가 만든 그림)은 지도마다 크기를 바꿀 수 없어 그대로 둡니다
+ */
+export const MY_PIN_SCALE = 1.25;
+
 /** 꼬리 끝을 좌표에 맞춥니다 */
 export const PIN_ANCHOR = { x: 0.5, y: 1 } as const;
 
@@ -38,6 +45,7 @@ export function personPin({
   avatarUrl,
   active,
   tone = 'dark',
+  large = false,
 }: {
   name: string;
   avatarUrl?: string | null;
@@ -45,15 +53,21 @@ export function personPin({
   active?: boolean;
   /** 이름 핀 바탕. 라이트 모드면 흰색, 다크 모드면 검정 (배지와 같은 규칙, 대표님 10-12) */
   tone?: 'light' | 'dark';
-}): Pick<MapMarkerItem, 'iconImage' | 'children' | 'anchor' | 'trackKey' | 'accessibilityLabel'> {
-  const 캐릭터 = markerAvatarSource(avatarUrl ?? undefined, !!active) ?? photoPin(avatarUrl, !!active);
+  /** 지도 메인의 내 핀: MY_PIN_SCALE 배 */
+  large?: boolean;
+}): Pick<MapMarkerItem, 'iconImage' | 'children' | 'anchor' | 'trackKey' | 'accessibilityLabel'> & { pinHeight: number } {
+  const 큰캐릭터 = large ? markerAvatarSource(avatarUrl ?? undefined, !!active, true) : undefined;
+  const 캐릭터 = 큰캐릭터 ?? markerAvatarSource(avatarUrl ?? undefined, !!active) ?? photoPin(avatarUrl, !!active);
+  // 사진 핀은 크게 만들 수 없어 보통 크기. 이름 핀·캐릭터 핀만 키웁니다
+  const scale = large && (큰캐릭터 != null || 캐릭터 == null) ? MY_PIN_SCALE : 1;
   return {
+    pinHeight: PIN.height * scale,
     iconImage: 캐릭터,
     anchor: PIN_ANCHOR,
     accessibilityLabel: name,
-    trackKey: `${avatarUrl ?? ''}|${name}|${active ? 'active' : ''}|${tone}`,
+    trackKey: `${avatarUrl ?? ''}|${name}|${active ? 'active' : ''}|${tone}|${scale}`,
     // 사진 핀(인터넷 그림)은 내려받기 전까지 이름 핀으로 보여 줍니다 (usePinImageReady)
-    children: typeof 캐릭터 === 'number' ? null : <NamePin name={name} active={active} tone={tone} />,
+    children: typeof 캐릭터 === 'number' ? null : <NamePin name={name} active={active} tone={tone} scale={캐릭터 == null ? scale : 1} />,
   };
 }
 
@@ -102,7 +116,7 @@ function photoPin(avatarUrl: string | null | undefined, active: boolean) {
   return { uri: avatarUrl.replace(/\.[a-z]+$/, active ? '-pin-active.png' : '-pin.png') };
 }
 
-export function NamePin({ name, active, tone = 'dark' }: { name: string; active?: boolean; tone?: 'light' | 'dark' }) {
+export function NamePin({ name, active, tone = 'dark', scale = 1 }: { name: string; active?: boolean; tone?: 'light' | 'dark'; scale?: number }) {
   const styles = useStyles();
   const markerReady = useMarkerReady();
   // 그림이 없어 기다릴 것이 없습니다. 알리지 않으면 4초 동안 계속 다시 굽습니다 (TrackedMarker)
@@ -112,11 +126,18 @@ export function NamePin({ name, active, tone = 'dark' }: { name: string; active?
 
   // 글자 단위로 자릅니다 (한글·이모지가 반쪽 나지 않게)
   const 이름 = Array.from(name.trim()).slice(0, NAME_MAX).join('');
-  const fontSize = nameFontSize(이름);
+  const fontSize = nameFontSize(이름) * scale;
+  // 크기는 배율만큼 (내 핀 MY_PIN_SCALE). 구워 올리는 지도라 transform 대신 크기를 직접 바꿉니다
+  const w = PIN.width * scale;
+  const sized = scale === 1 ? null : {
+    pin: { width: w, height: PIN.height * scale },
+    circle: { width: w, height: w, borderRadius: w / 2 },
+    tail: { top: 36 * scale, borderLeftWidth: 6 * scale, borderRightWidth: 6 * scale, borderTopWidth: 16 * scale },
+  };
   return (
-    <View style={styles.pin} collapsable={false}>
-      <View style={styles.tail} />
-      <View style={[styles.circle, tone === 'light' && styles.circleLight, active && styles.circleActive]}>
+    <View style={[styles.pin, sized?.pin]} collapsable={false}>
+      <View style={[styles.tail, sized?.tail]} />
+      <View style={[styles.circle, sized?.circle, tone === 'light' && styles.circleLight, active && styles.circleActive]}>
         <AppText style={[styles.name, tone === 'light' && styles.nameLight, { fontSize, lineHeight: Math.ceil(fontSize * 1.25) }]} numberOfLines={1} allowFontScaling={false}>
           {이름}
         </AppText>

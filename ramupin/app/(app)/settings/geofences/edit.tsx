@@ -11,7 +11,7 @@ import { describePlaceReadable, isCoordinateText, searchPlace } from '@/features
 import { useAreaName } from '@/features/location/useAreaName';
 import { useMyLocation } from '@/features/location/useMyLocation';
 import { AppMapView, type AppMapViewHandle } from '@/features/map/AppMapView';
-import { PlacePin } from '@/features/map/PlacePin';
+import { PLACE_PIN_HEIGHT, PlacePin } from '@/features/map/PlacePin';
 import { RadiusSlider } from '@/features/geofence/RadiusSlider';
 import { zoneDraft } from '@/features/geofence/zoneDraft';
 import { distanceM } from '@/features/location/geo';
@@ -446,7 +446,7 @@ const useStyles = makeStyles((colors) => ({
   flex: { flex: 1 },
   pinWrap: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   // 핀 끝이 좌표를 가리키도록 핀 높이만큼 위로
-  pin: { marginBottom: 64 },
+  pin: { marginBottom: PLACE_PIN_HEIGHT },
   top: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: layout.screenPadding, gap: 16 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingTop: 12 },
   back: { marginLeft: -8 },

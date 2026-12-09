@@ -45,6 +45,7 @@
     "adArea": "Banner Ad Area",
     "profile": "My Profile",
     "streetView": "Street View",
+    "streetViewPick": "Tap the map where you want Street View. Tap the button again to stop",
     "statusWalking": "Walking",
     "statusMoving": "Moving at {{speed}}",
     "statusMovingPlain": "Moving",
@@ -305,7 +306,7 @@
           "Scheduled messages to 2 people, SOS to 1 person",
           "1 public agency contact",
           "See each friend's location and battery level",
-          "300MB photo sharing storage",
+          "Photo sharing storage: SMALL",
           "Data kept on server for 7 days"
         ]
       },
@@ -319,7 +320,7 @@
           "5 Safe Zone alerts",
           "Scheduled messages to 10 people, SOS to 3 people",
           "3 public agency contacts",
-          "1GB photo sharing storage",
+          "Photo sharing storage: MEDIUM",
           "Data kept on server for 15 days",
           "Driving speed warnings"
         ]
@@ -334,7 +335,7 @@
           "10 Safe Zone alerts",
           "Scheduled messages to 30 people, SOS to 20 people",
           "5 public agency contacts",
-          "5GB photo sharing storage",
+          "Photo sharing storage: LARGE",
           "Data kept on server for 30 days",
           "Driving speed warnings"
         ]
@@ -344,15 +345,15 @@
         "note": "A free plan designed for seniors.",
         "bullets": [
           "Ad-free experience",
-          "High-precision GPS updates (every 10 seconds)",
+          "GPS update speed: MID",
           "Standard OS map",
           "Save up to 10 places",
           "10 Safe Zone alerts",
-          "Scheduled messages to 3 people / SOS to 5 people",
+          "Scheduled messages to 3 people, SOS to 5 people",
           "Data kept on server for 15 days",
           "Battery level shared with family only",
           "Emergency alerts to public agencies",
-          "Weather info (300MB photo storage)"
+          "Weather info, photo sharing storage: SMALL"
         ]
       },
       "guardian": {
@@ -360,10 +361,10 @@
         "note": "A free plan for people living alone.",
         "bullets": [
           "Includes ads (including full-screen ads)",
-          "GPS updates (every 20 seconds)",
+          "GPS update speed: LOW",
           "Save up to 10 places",
           "3 Safe Zone alerts",
-          "Scheduled message to 1 person / SOS to 1 person",
+          "Scheduled message to 1 person, SOS to 1 person",
           "Data kept on server for 15 days",
           "Battery status monitored by the server",
           "Emergency alerts to public agencies"

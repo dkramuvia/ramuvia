@@ -30,7 +30,7 @@ export function useMarkerPress({
   /** 지도 좌표 → 지도 화면 위 자리(dp). 지도가 준비 안 됐으면 null */
   project: (coordinate: LatLng) => Promise<{ x: number; y: number } | null>;
   markers: MapMarkerItem[];
-  onMapPress?: () => void;
+  onMapPress?: (point: { x: number; y: number }) => void;
 }) {
   const frameRef = useRef<View>(null);
   const origin = useRef({ x: 0, y: 0 });
@@ -84,7 +84,7 @@ export function useMarkerPress({
     };
     const hit = pick(0) ?? pick(PRESS_SLOP);
     if (hit) hit.onPress?.();
-    else mapPress?.();
+    else mapPress?.({ x: t.x, y: t.y });
   }, []);
 
   /** 탭한 자리를 지도가 알려 주는 경우 (지도 기준 dp) */

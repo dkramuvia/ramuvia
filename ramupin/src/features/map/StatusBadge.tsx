@@ -1,8 +1,9 @@
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import { Image, View } from 'react-native';
 
 import { AppText } from '@/components/ui';
+import { BatteryIcon } from '@/components/ui/BatteryIcon';
 import { badgeSprite, spriteSizeDp, useBadgeSlotMode, useSpriteFrame } from './spriteClock';
 import type { SpriteSheet } from './spriteTypes';
 import type { MovementKind } from './statusText';
@@ -48,9 +49,6 @@ interface StatusBadgeProps {
   warning?: boolean;
 }
 
-/** 배터리가 이 아래면 빨갛게 (친구 화면의 배터리 경고와 같은 기준) */
-const BATTERY_LOW = 15;
-
 export function StatusBadge({ text, kind, battery, tone = 'dark', who, warning }: StatusBadgeProps) {
   const styles = useStyles();
   const colors = useColors();
@@ -73,11 +71,8 @@ export function StatusBadge({ text, kind, battery, tone = 'dark', who, warning }
       </AppText>
       {battery != null ? (
         <>
-          <Ionicons
-            name="battery-half"
-            size={14}
-            color={battery <= BATTERY_LOW ? colors.danger : BATTERY_OK}
-          />
+          {/* 잔량에 따라 6단계로 바뀝니다 (피그마 v3.3: 늘 같은 그림이던 것) */}
+          <BatteryIcon level={battery} size={15} outline={fg} fill={BATTERY_OK} lowFill={colors.danger} />
           <AppText variant="micro" color={fg} allowFontScaling={false} style={styles.text}>
             {battery}%
           </AppText>

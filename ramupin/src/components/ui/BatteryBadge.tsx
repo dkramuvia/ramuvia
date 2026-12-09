@@ -1,6 +1,7 @@
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import { AppText } from './AppText';
+import { BatteryIcon } from './BatteryIcon';
 import { makeStyles, type TypographyName, useColors } from '@/theme';
 
 interface BatteryBadgeProps {
@@ -12,9 +13,6 @@ interface BatteryBadgeProps {
   showLabel?: boolean;
 }
 
-// TODO(정책): 배터리 부족 기준값은 서버 정책에서 받기 (WBS 8.9 기본 10%)
-const LOW_LEVEL = 15;
-
 /** 세로 배터리 아이콘 + 퍼센트 */
 export function BatteryBadge({
   level,
@@ -25,19 +23,12 @@ export function BatteryBadge({
 }: BatteryBadgeProps) {
   const styles = useStyles();
   const colors = useColors();
-  const clamped = Math.max(0, Math.min(100, level));
-  const bodyW = iconSize * 0.45;
-  const bodyH = iconSize * 0.72;
-  const fillColor = clamped <= LOW_LEVEL ? colors.batteryLow : colors.battery;
+  const clamped = Math.max(0, Math.min(100, Math.round(level)));
 
   return (
     <View style={styles.row}>
-      <View style={{ width: iconSize, height: iconSize, alignItems: 'center', justifyContent: 'center' }}>
-        <View style={[styles.cap, { width: bodyW * 0.45, height: iconSize * 0.07 }]} />
-        <View style={[styles.body, { width: bodyW, height: bodyH, borderRadius: iconSize * 0.1 }]}>
-          <View style={{ height: `${clamped}%`, backgroundColor: fillColor, borderRadius: 1 }} />
-        </View>
-      </View>
+      {/* 6단계 아이콘 (피그마 v3.3). 칸 수는 BatteryIcon batteryStep */}
+      <BatteryIcon level={clamped} size={iconSize} outline={colors.textStrong} fill={colors.battery} lowFill={colors.batteryLow} vertical />
       {showLabel ? (
         <AppText variant={textVariant} color={textColor}>
           {clamped}%
@@ -47,13 +38,6 @@ export function BatteryBadge({
   );
 }
 
-const useStyles = makeStyles((colors) => ({
+const useStyles = makeStyles(() => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  cap: { backgroundColor: colors.textStrong, borderTopLeftRadius: 1, borderTopRightRadius: 1 },
-  body: {
-    borderWidth: 1.4,
-    borderColor: colors.textStrong,
-    padding: 1.2,
-    justifyContent: 'flex-end',
-  },
 }));

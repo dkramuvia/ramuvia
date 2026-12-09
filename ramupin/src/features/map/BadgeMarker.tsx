@@ -23,8 +23,9 @@ export const BADGE_BOTTOM_GAP = PIN.height + PIN.badgeGap;
  * 배지 높이의 몇 배만큼 아래가 좌표인지로 띄웁니다 (1 이면 배지 바닥이 좌표, 1 보다 크면 그만큼 위로 뜸).
  * 구글 지도는 1 을 넘는 값을 받습니다. Mapbox 는 받지 않아서 배지 아래 여백으로 띄웁니다 (MapboxImpl).
  */
-export function badgeAnchor() {
-  return { x: 0.5, y: 1 + BADGE_BOTTOM_GAP / BADGE_GEOMETRY.height };
+export function badgeAnchor(extra = 0) {
+  // extra: 핀이 보통보다 큰 만큼 더 띄움 (내 핀, PinMarker MY_PIN_SCALE)
+  return { x: 0.5, y: 1 + (BADGE_BOTTOM_GAP + extra) / BADGE_GEOMETRY.height };
 }
 
 export function BadgeMarker({

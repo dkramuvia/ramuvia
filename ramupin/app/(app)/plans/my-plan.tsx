@@ -8,7 +8,7 @@ import { billingApi } from '@/api/endpoints/billing';
 import { galleryApi } from '@/api/endpoints/gallery';
 import { openSubscriptionSettings, type PaidPlan } from '@/features/billing/googlePlay';
 import { AppText, Button, Screen } from '@/components/ui';
-import { PLANS } from '@/features/plans/planCatalog';
+import { PLANS, storageLevel } from '@/features/plans/planCatalog';
 import { PLAN_NAMES } from '@/features/policy/policies';
 import { usePlan } from '@/features/policy/usePlan';
 import { useGeofences, useSafetySetting, useScheduledMessages } from '@/features/settings/queries';
@@ -120,7 +120,7 @@ export default function MyPlanScreen() {
                     {format(row.used, row.unit)}
                     <AppText variant="label1" color={colors.textTertiary}>
                       {' / '}
-                      {row.limit > 0 ? format(row.limit, row.unit) : t('myPlan.unavailable')}
+                      {row.limit <= 0 ? t('myPlan.unavailable') : row.unit === 'mb' ? storageLevel(row.limit) : format(row.limit, row.unit)}
                     </AppText>
                   </AppText>
                 </View>

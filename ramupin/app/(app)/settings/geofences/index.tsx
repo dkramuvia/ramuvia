@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, BottomNav, Button, Header, Popup } from '@/components/ui';
 import { AppMapView, type AppMapViewHandle, type MapCircleItem, type MapMarkerItem } from '@/features/map/AppMapView';
-import { PlacePin } from '@/features/map/PlacePin';
+import { PLACE_PIN_ANCHOR, PlacePin } from '@/features/map/PlacePin';
 import { describePlaceReadable, isCoordinateText } from '@/features/location/address';
 import { zoneDraft } from '@/features/geofence/zoneDraft';
 import { usePlan } from '@/features/policy/usePlan';
@@ -119,6 +119,8 @@ export default function GeofencesScreen() {
         id: g.id,
         coordinate: g.center,
         children: <PlacePin label={g.name} disabled={!g.enabled} />,
+        anchor: PLACE_PIN_ANCHOR,
+        trackKey: `${g.name}|${g.enabled}`,
         onPress: () => router.push({ pathname: '/settings/geofences/edit', params: { id: g.id } }),
       })),
     [geofences],

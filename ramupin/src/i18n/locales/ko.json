@@ -784,6 +784,7 @@
     "shareMyLocation": "내 위치 공유하기",
     "gpsTitle": "{{name}}님 GPS 끊김",
     "gpsSubtitle": "위치 신호가 {{duration}}째 잡히지 않습니다.",
+    "gpsSubtitleStayed": "같은 자리에 있어요. 새 위치가 {{duration}}째 오지 않았어요.",
     "gpsMessage": "{{name}}님의 실시간 위치를 확인할 수 없습니다. 마지막 위치를 확인하거나 전화를 걸어보세요.",
     "lastLocation": "마지막 감지 위치",
     "lastInfo": "마지막 위치: {{place}}\n마지막 시간: {{time}}",

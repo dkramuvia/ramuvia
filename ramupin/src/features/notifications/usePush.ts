@@ -95,7 +95,7 @@ function speakIfAsked(request: Notifications.NotificationRequest) {
 
 type PushData = { kind?: string; track?: string; route?: string; id?: string; sosId?: string; status?: string };
 
-const ANOMALY_TYPES: Record<string, HistoryEventType> = { battery: 'batteryLow', no_signal: 'gpsLost' };
+const ANOMALY_TYPES: Record<string, HistoryEventType> = { battery: 'batteryLow', no_signal: 'gpsLost', no_signal_still: 'gpsLost' };
 
 /**
  * 푸시 종류로 히스토리 칸을 정합니다. 예전에는 모든 푸시를 '긴급/안전'으로 넣어

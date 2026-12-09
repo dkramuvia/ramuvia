@@ -128,10 +128,25 @@ describe('detect - 신호 두절 트랙 (I·J)', () => {
 
   it('신호가 끊긴 동안에는 위치 고정을 함께 세지 않는다 (옛날 좌표라서)', () => {
     const found = detect(
-      { ...base, lastMeasuredAt: minutesAgo(13 * 60), lastBattery: 100, fixedSince: minutesAgo(30 * 60) },
+      { ...base, lastMeasuredAt: minutesAgo(13 * 60), lastBattery: 100, fixedSince: minutesAgo(13 * 60 + 10) },
       NOW,
     );
     expect(found).toEqual([{ track: 'no_signal', stage: '12h' }]);
+  });
+
+  it('끊기기 전에 1시간 넘게 한자리에 있었으면 같은 자리 갈래로 (12-09 대표: 회사에 둔 폰)', () => {
+    const found = detect(
+      { ...base, lastMeasuredAt: minutesAgo(13 * 60), lastBattery: 100, fixedSince: minutesAgo(30 * 60) },
+      NOW,
+    );
+    expect(found).toEqual([{ track: 'no_signal_still', stage: '12h' }]);
+    // 경계: 딱 60분이면 같은 자리
+    expect(detect({ ...base, lastMeasuredAt: minutesAgo(40), lastBattery: 100, fixedSince: minutesAgo(100) }, NOW)).toEqual([
+      { track: 'no_signal_still', stage: '30m' },
+    ]);
+    expect(detect({ ...base, lastMeasuredAt: minutesAgo(40), lastBattery: 100, fixedSince: minutesAgo(99) }, NOW)).toEqual([
+      { track: 'no_signal', stage: '30m' },
+    ]);
   });
 
   it('29분은 아직 두절로 보지 않는다', () => {

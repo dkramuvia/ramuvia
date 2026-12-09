@@ -15,7 +15,8 @@ export type AlertPopupPayload =
   | { kind: 'dangerZone'; zoneName: string; place: SharedPlace }
   // null = 모름 (히스토리에서 다시 열 때 값이 없는 경우. 화면에는 '정보 없음')
   // asOf: 히스토리에서 다시 열 때 그 알림 시각. 끊긴 시간을 지금이 아니라 그때 기준으로 보여 줍니다
-  | { kind: 'gpsLost'; name: string; place: SharedPlace | null; lastSeenAt: string; asOf?: string }
+  // stayed: 끊기기 전에 한자리에 오래 있었음 (서버 갈래 no_signal_still). '같은 자리에 있어요' 로 보여 줍니다
+  | { kind: 'gpsLost'; name: string; place: SharedPlace | null; lastSeenAt: string; asOf?: string; stayed?: boolean }
   | { kind: 'batteryLow'; name: string; level: number | null; minutesLeft: number | null }
   | { kind: 'noMovement'; name: string; hours: number | null }
   | { kind: 'speeding'; speedKmh: number };

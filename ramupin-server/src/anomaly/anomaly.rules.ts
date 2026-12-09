@@ -17,7 +17,12 @@ export type AnomalyTrack =
   /** G·H 위치 고정 + 충전 중 */
   | 'fixed_charging'
   /** I·J 신호 두절 */
-  | 'no_signal';
+  | 'no_signal'
+  /**
+   * I·J 신호 두절인데, 끊기기 전에 한자리에 오래 있었음 (회사·집에 둔 폰이 밤새 잠듦).
+   * 12-09 대표: 회사에 있는 친구가 '위치가 확인되지 않아요' 로 경보가 울렸습니다 → 같은 자리에 있다고 알립니다
+   */
+  | 'no_signal_still';
 
 /** 알림을 어디로 보내는가 */
 export type AnomalyTarget = 'friends' | 'monitoring';
@@ -44,6 +49,8 @@ export const ANOMALY_RULES = {
    * 자연 방전으로 설명되므로 최우선 위험군(신호 두절)에서 뺍니다.
    */
   noSignalMinBatteryPercent: 20,
+  /** 신호가 끊기기 전에 이 시간(분) 넘게 한자리에 있었으면 'no_signal_still' 로 봅니다 */
+  noSignalStayedMinutes: 60,
 
   /** 배터리 0% 가 지속된 시간 */
   battery: [
@@ -172,7 +179,10 @@ export function detect(status: StatusSnapshot, now: Date, prefs: AlertPrefs = DE
   const noSignalStage = stageFor(ANOMALY_RULES.noSignal, sinceLastPoint);
   if (noSignalStage !== null) {
     if (battery != null && battery >= ANOMALY_RULES.noSignalMinBatteryPercent) {
-      return [{ track: 'no_signal', stage: noSignalStage }];
+      // 끊기기 전 마지막 점까지 한자리에 있던 시간. 둘 다 끊긴 뒤로는 안 바뀌므로 단계가 올라가도 갈래가 그대로입니다
+      const stayedMinutes = (status.lastMeasuredAt.getTime() - status.fixedSince.getTime()) / 60_000;
+      const track = stayedMinutes >= ANOMALY_RULES.noSignalStayedMinutes ? 'no_signal_still' : 'no_signal';
+      return [{ track, stage: noSignalStage }];
     }
     // 배터리가 낮은 채로 끊겼으면 배터리 트랙으로 넘깁니다.
     // 이때 위치는 옛날 값이라 "고정"을 세지 않습니다

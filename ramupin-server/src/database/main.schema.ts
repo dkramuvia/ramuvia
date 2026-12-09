@@ -444,7 +444,7 @@ export interface PolicyAuditTable {
 export interface AnomalyEventsTable {
   id: Generated<string>;
   user_id: string;
-  /** battery / gps_fixed / fixed_battery_zero / fixed_charging / no_signal */
+  /** battery / gps_fixed / fixed_battery_zero / fixed_charging / no_signal / no_signal_still */
   track: string;
   /** low / zero / 30m / 3h / 12h / 24h / 48h */
   stage: string;

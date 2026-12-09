@@ -47,6 +47,7 @@ import { useWatchFriends } from '@/features/location/useWatchFriends';
 import { useGeofences, useHideMode, useSaveHideMode } from '@/features/settings/queries';
 import { describePlace } from '@/features/location/address';
 import { useLongHold } from '@/features/map/useLongHold';
+import { useAlertStore } from '@/features/alerts/alertStore';
 
 // 위치를 받기 전 첫 화면 중심 (강남역)
 const FALLBACK_CENTER: LatLng = { latitude: 37.4979, longitude: 127.0276 };
@@ -153,11 +154,17 @@ export default function MapScreen() {
    * 그래서 지도 탭이 가려지거나 마커를 누르거나 지도를 끌면 길게 누름을 취소하고, 가려진 동안에는 띄우지 않습니다
    */
   const focusedRef = useRef(focused);
+  /**
+   * 12-09 대표: 친구 경보를 열었더니 '이곳을 안심존으로 등록할까요?' 가 친구 위치(가산동)로 떴습니다.
+   * 지도를 누르고 있는 사이 경보 창(모달)이 뜨면 손을 뗀 소식이 지도에 오지 않아 3초 타이머가 그대로 돌았습니다.
+   * 경보 창이 떠 있거나 앱이 앞에 있지 않으면 길게 누름으로 보지 않습니다
+   */
+  const holdBlocked = () => !focusedRef.current || useAlertStore.getState().popup !== null || AppState.currentState !== 'active';
   const { cancel: cancelHold, handlers: holdHandlers } = useLongHold(HOLD_TO_ADD_ZONE_MS, (point) => {
-    if (!focusedRef.current) return;
+    if (holdBlocked()) return;
     void (async () => {
       const center = await mapRef.current?.unproject(point);
-      if (!center || !focusedRef.current) return;
+      if (!center || holdBlocked()) return;
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
       setHoldPick({ center, address: '' });
       const place = await describePlace(center).catch(() => null);
@@ -170,6 +177,19 @@ export default function MapScreen() {
     cancelHold();
     setHoldPick(null);
   }, [focused, cancelHold]);
+  // 경보 창이 뜨거나 앱이 뒤로 가면 누르던 것을 버립니다
+  const alertPopupOpen = useAlertStore((s) => s.popup !== null);
+  useEffect(() => {
+    if (!alertPopupOpen) return;
+    cancelHold();
+    setHoldPick(null);
+  }, [alertPopupOpen, cancelHold]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') cancelHold();
+    });
+    return () => sub.remove();
+  }, [cancelHold]);
   const addZoneHere = () => {
     const pick = holdPick;
     setHoldPick(null);

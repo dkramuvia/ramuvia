@@ -784,6 +784,7 @@
     "shareMyLocation": "Share my location",
     "gpsTitle": "{{name}}'s GPS disconnected",
     "gpsSubtitle": "No location signal for {{duration}}.",
+    "gpsSubtitleStayed": "Staying in the same place. No new location for {{duration}}.",
     "gpsMessage": "Cannot check {{name}}'s real-time location. Check the last location or try calling.",
     "lastLocation": "Last detected location",
     "lastInfo": "Last location: {{place}}\nLast time: {{time}}",

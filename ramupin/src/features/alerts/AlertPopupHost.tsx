@@ -85,7 +85,7 @@ function PopupContent({ popup }: { popup: AlertPopupPayload }) {
           <AppText variant="title2">{t('alerts.gpsTitle', { name: popup.name })}</AppText>
           {/* 히스토리에서 다시 열면 그 알림 때 기준으로 셉니다 (asOf). 지금 기준이면 0분째·며칠째로 틀리게 보였습니다 */}
           <AppText variant="headline">
-            {t('alerts.gpsSubtitle', { duration: formatDuration(minutesSince(popup.lastSeenAt, popup.asOf ? new Date(popup.asOf).getTime() : undefined)) })}
+            {t(popup.stayed ? 'alerts.gpsSubtitleStayed' : 'alerts.gpsSubtitle', { duration: formatDuration(minutesSince(popup.lastSeenAt, popup.asOf ? new Date(popup.asOf).getTime() : undefined)) })}
           </AppText>
           <AppText variant="body2" color={colors.textSecondary}>
             {t('alerts.gpsMessage', { name: popup.name })}

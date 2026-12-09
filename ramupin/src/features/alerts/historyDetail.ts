@@ -100,6 +100,7 @@ function popupFromDetail(event: HistoryEvent, payload: Record<string, unknown>, 
         place: friend?.location ? { latitude: friend.location.latitude, longitude: friend.location.longitude, address: friend.location.address ?? '' } : null,
         lastSeenAt,
         asOf: event.createdAt,
+        stayed: (detail.track ?? str(payload.track)) === 'no_signal_still',
       };
     }
     case 'batteryLow':

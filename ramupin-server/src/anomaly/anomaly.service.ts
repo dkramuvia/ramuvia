@@ -310,7 +310,8 @@ const LONG_STAY_TRACKS = new Set<AnomalyTrack>(['gps_fixed', 'fixed_charging']);
 /** 알람별 알림음 (요금제 안내 10-30 4-1) */
 function soundChannelFor(detection: Detection): PushChannel {
   if (detection.track === 'battery' && detection.stage === 'low') return 'battery';
-  if (LONG_STAY_TRACKS.has(detection.track)) return 'longStay';
+  // 같은 자리에 둔 채 신호가 끊긴 것은 '오래 머묾' 소리로 (12-09 대표: 회사에 있는 친구로 경보가 울림)
+  if (LONG_STAY_TRACKS.has(detection.track) || detection.track === 'no_signal_still') return 'longStay';
   return 'anomaly';
 }
 
@@ -333,5 +334,7 @@ function messageFor(detection: Detection): { key: PushTextKey; hours?: number } 
     case 'no_signal':
       // 같은 문구가 여러 번 오면 새 알림인지 모릅니다. 1시간부터는 몇 시간째인지 함께 (12-04 보고서 문제 2)
       return hours ? { key: 'noSignalHours', hours } : { key: 'noSignal' };
+    case 'no_signal_still':
+      return hours ? { key: 'noSignalStillHours', hours } : { key: 'noSignalStill' };
   }
 }

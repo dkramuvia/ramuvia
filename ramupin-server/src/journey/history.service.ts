@@ -180,6 +180,7 @@ export class HistoryService {
 const TYPE_BY_TRACK: Record<string, string> = {
   battery: 'batteryLow',
   no_signal: 'gpsLost',
+  no_signal_still: 'gpsLost',
   gps_fixed: 'noMovement',
   fixed_battery_zero: 'noMovement',
   fixed_charging: 'noMovement',
@@ -203,6 +204,8 @@ function anomalyMessage(nickname: string, track: string, stage: string): string 
       return `${nickname}님의 전화기가 꺼진 지 ${stageText(stage)}이 지났어요`;
     case 'no_signal':
       return `${nickname}님의 위치가 ${stageText(stage)} 동안 확인되지 않아요`;
+    case 'no_signal_still':
+      return `${nickname}님이 같은 자리에 있어요. ${stageText(stage)}째 새 위치가 오지 않았어요`;
     default:
       return `${nickname}님이 ${stageText(stage)} 동안 같은 자리에 계세요`;
   }

@@ -33,6 +33,8 @@ export const PUSH_TEXTS = {
     checkSafety: '{{nickname}}님의 안전을 확인하세요',
     noSignal: '{{nickname}}님의 위치 신호가 확인되지 않습니다',
     noSignalHours: '{{nickname}}님의 위치가 {{hours}}시간째 확인되지 않습니다',
+    noSignalStill: '{{nickname}}님이 같은 자리에 있어요. 새 위치는 아직 오지 않았어요',
+    noSignalStillHours: '{{nickname}}님이 같은 자리에 있어요. {{hours}}시간째 새 위치가 오지 않았어요',
 
     friendRequestSent: '{{nickname}}님이 친구 요청을 보냈어요',
     friendRequestAccepted: '{{nickname}}님이 친구 요청을 수락했어요',
@@ -70,6 +72,8 @@ export const PUSH_TEXTS = {
     noSignal: "No location signal from {{nickname}}",
     // 12-04 추가 (대표님 번역 전 임시)
     noSignalHours: "No location from {{nickname}} for {{hours}} hours",
+    noSignalStill: "{{nickname}} is staying in the same place. No new location yet",
+    noSignalStillHours: "{{nickname}} is staying in the same place. No new location for {{hours}} hours",
     friendRequestSent: "{{nickname}} sent you a friend request",
     friendRequestAccepted: "{{nickname}} accepted your friend request",
     groupKicked: "You were removed from the '{{group}}' group",

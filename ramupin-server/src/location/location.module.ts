@@ -1,9 +1,10 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Inject, Logger, Module, Post, UseGuards, type OnApplicationShutdown } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Inject, Logger, Module, Post, Query, UseGuards, type OnApplicationShutdown } from '@nestjs/common';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { z } from 'zod';
 
-import { AuthGuard, CurrentUser, type AuthUser } from '../auth/auth.guard.js';
+import { AuthGuard, CurrentUser, EngineTokenOk, type AuthUser } from '../auth/auth.guard.js';
+import { SessionService } from '../auth/session.service.js';
 import { RealtimeModule } from '../chat/chat.gateway.js';
 import { PushModule } from '../push/push.module.js';
 import { SafeZoneModule } from '../safe-zones/safe-zone.module.js';
@@ -16,6 +17,9 @@ import { RetentionService } from './retention.service.js';
 import { SpeedingService } from './speeding.service.js';
 import { correctFuture } from './ingest-rules.js';
 import { ENGINE_STATES, LOCATION_EVENTS, MOTION_STATES } from './location-events.js';
+import { EngineMetrics, PHONE_STAT_KEYS } from './engine-metrics.js';
+import { LiveService } from './live.service.js';
+import { staleThresholdSec } from './engine-params.js';
 
 const pointSchema = z.object({
   latitude: z.number().min(-90).max(90),
@@ -63,6 +67,8 @@ const eventSchema = z.object({
     .nullish(),
   appVersion: z.string().max(30).nullish(),
   os: z.string().max(40).nullish(),
+  /** 폰 엔진 통계 (지난 생존 신호 이후 늘어난 값). 지표 화면에서 씁니다 (설계서 17.1, 9단계) */
+  stats: z.record(z.string().max(40), z.number()).nullish(),
 });
 
 // 오프라인 동안 쌓인 점을 한 번에 보낼 수 있게 최대 500개. 위치 없는 알림만 보낼 때는 points 가 비어도 됩니다
@@ -84,10 +90,43 @@ class LocationController {
     private readonly location: LocationService,
     private readonly queue: LocationQueue,
     private readonly speeding: SpeedingService,
+    private readonly sessions: SessionService,
+    private readonly live: LiveService,
+    private readonly metrics: EngineMetrics,
   ) {}
 
-  /** 앱 → 서버 위치 전송 (배치) */
+  /**
+   * 위치 엔진 전용 토큰 (설계서 3.1, 12-09).
+   * 안드로이드 위치 엔진은 앱 화면(JS) 없이 백그라운드에서 혼자 위치를 보냅니다. 로그인 토큰은 1시간마다 바뀌고
+   * refresh token 은 한 번 쓰면 바뀌어 엔진과 앱이 같이 쓸 수 없으므로, 위치 올리기만 되는 토큰을 따로 줍니다.
+   * 로그아웃·다른 기기 로그인이면 가드가 바로 거절합니다 (세션 확인)
+   */
+  @Post('engine-token')
+  async engineToken(@CurrentUser() user: AuthUser) {
+    const issued = await this.sessions.issueEngineToken(user.id, user.sessionId);
+    return { ...issued, params: await this.location.engineParamsFor(user.id), serverTime: new Date().toISOString() };
+  }
+
+  /** 위치 엔진이 6시간마다 다시 받는 파라미터 (설계서 7장 원격 설정) */
+  @Get('engine-config')
+  @EngineTokenOk()
+  async engineConfig(@CurrentUser() user: AuthUser) {
+    const params = await this.location.engineParamsFor(user.id);
+    return { params, staleThresholdSec: staleThresholdSec(params), serverTime: new Date().toISOString() };
+  }
+
+  /** 하루치 체류·이동 구간 (설계서 12.1, 8단계 저장량 확인). 본인 것만 */
+  @Get('stays-trips')
+  async staysTrips(@CurrentUser() user: AuthUser, @Query('date') date?: string) {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(date ?? '') ? date! : new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+    const from = new Date(`${day}T00:00:00+09:00`);
+    const to = new Date(from.getTime() + 86_400_000);
+    return this.location.staysAndTrips(user.id, from, to);
+  }
+
+  /** 앱 → 서버 위치 전송 (배치). 위치 엔진 토큰으로도 받습니다 */
   @Post()
+  @EngineTokenOk()
   async upload(@CurrentUser() user: AuthUser, @Body() body: unknown) {
     const parsed = uploadBody.safeParse(body);
     if (!parsed.success) throw new BadRequestException(z.prettifyError(parsed.error));
@@ -112,7 +151,22 @@ class LocationController {
     await this.queue.enqueue(user.id, points);
     // 처리가 끝난 뒤에 seq 를 받은 것으로 적습니다. 중간에 실패하면 앱이 다시 보내 받을 수 있게
     await this.location.markSeq(user.sessionId, [...sent, ...sentEvents]);
-    return { received: points.length, events: events.length, dropped: tooOld, duplicates, corrected, queued: points.length > 0 };
+
+    // 지표 (설계서 17.1): 전송 수·점 수·종류별, 폰 엔진 통계
+    const counts: Record<string, number> = { uploads: 1, points: points.length };
+    for (const x of [...points, ...events]) if (x.eventType) counts[`ev:${x.eventType}`] = (counts[`ev:${x.eventType}`] ?? 0) + 1;
+    for (const e of events) {
+      for (const key of PHONE_STAT_KEYS) {
+        const n = e.stats?.[key];
+        if (typeof n === 'number' && Number.isFinite(n) && n > 0) counts[key] = (counts[key] ?? 0) + n;
+      }
+    }
+    await this.metrics.add(user.id, counts).catch(() => undefined);
+
+    // 보는 사람이 있는지 알려 줍니다 (설계서 4.3 '보는 친구 있음: 즉시 전송', 10장 LIVE 연장·종료)
+    const liveEvents = points.filter((p) => p.eventType === 'LIVE').length;
+    const live = await this.live.onUpload(user.id, liveEvents);
+    return { received: points.length, events: events.length, dropped: tooOld, duplicates, corrected, queued: points.length > 0, ...live };
   }
 
   /**
@@ -146,8 +200,10 @@ class LocationController {
     LocationWorker,
     SpeedingService,
     RetentionService,
+    LiveService,
+    EngineMetrics,
   ],
-  exports: [LocationService],
+  exports: [LocationService, LiveService, EngineMetrics],
 })
 export class LocationModule implements OnApplicationShutdown {
   constructor(@Inject(LocationService) private readonly location: LocationService) {}

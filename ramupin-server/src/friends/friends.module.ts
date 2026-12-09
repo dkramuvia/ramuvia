@@ -31,7 +31,9 @@ import { ShareSettingsService, shareSettingBody } from './share-settings.service
 import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
 import type { ShareLevel } from '../database/main.schema.js';
 import { LocationModule } from '../location/location.module.js';
-import { LocationService, type CurrentLocation } from '../location/location.service.js';
+import { LocationService, type CurrentLocation, type LastContact } from '../location/location.service.js';
+import { LiveService } from '../location/live.service.js';
+import { staleThresholdSec } from '../location/engine-params.js';
 
 /** 앱 src/types/models.ts 의 Friend 와 같은 모양 */
 interface FriendResponse {
@@ -50,7 +52,22 @@ interface FriendResponse {
   stayedSince?: string;
   /** 친구 폰이 마지막에 '이동 중' 이라고 판단했는지. 상태 공개를 끈 친구는 안 줍니다 */
   moving?: boolean;
-  location?: { latitude: number; longitude: number; updatedAt: string };
+  location?: { latitude: number; longitude: number; updatedAt: string; accuracy?: number };
+  /**
+   * 위치수집 설계서 v1.0 11장 (12-09): 마지막 연락(위치 또는 생존 신호)과 그에 따른 상태.
+   *   ok · stale(갱신 지연, 생존 주기 × 2 넘음) · no_contact(연락 확인 필요) · low_battery · sharing_off
+   * '새 데이터가 없다'는 이유로 머무는 중으로 바꾸지 않습니다 — moving 은 마지막으로 받은 판단 그대로입니다
+   */
+  lastContactAt?: string;
+  contactState?: 'ok' | 'stale' | 'no_contact' | 'low_battery' | 'sharing_off';
+  /** 권한이 '항상 허용'이 아니거나 정확한 위치가 꺼져 있음 → 친구에게는 '정확도 낮음' (11장) */
+  lowAccuracy?: boolean;
+  /** 이동 수단 (WALKING·RUNNING·CYCLING·VEHICLE). '이동 중 · 걷기' */
+  motionState?: string;
+  /** 진행 방향(도). 지도 예측 이동에 씁니다 (13장) */
+  heading?: number;
+  /** 지금 실시간(LIVE)으로 보내는 중 (13장 '실시간' 배지) */
+  live?: boolean;
 }
 
 // 흐림 위치: 소수점 둘째 자리(약 1km)로 반올림 — TODO(정책): 흐림 반경을 정책값으로
@@ -62,6 +79,7 @@ class FriendsService {
   constructor(
     @Inject(MAIN_DB) private readonly db: MainDb,
     private readonly location: LocationService,
+    private readonly live: LiveService,
   ) {}
 
   /**
@@ -168,6 +186,14 @@ class FriendsService {
     // 마커에 "같은 자리에서 1시간 40분" 을 띄우려면 언제부터 거기 있었는지가 필요합니다
     const stayedSince = await this.location.getStayedSince([...current.keys()]);
     await this.location.logAccess([...current.keys()], me, 'friend_list');
+    // 설계서 11장: 마지막 연락·LIVE 여부·등급별 기준
+    const contacts = await this.location.getContacts(visibleIds);
+    const liveNow = await this.live.liveSet(visibleIds);
+    const thresholds = new Map<string, { staleMs: number; noContactMs: number }>();
+    for (const id of visibleIds) {
+      const params = await this.location.engineParamsFor(id);
+      thresholds.set(id, { staleMs: staleThresholdSec(params) * 1000, noContactMs: params.noContactSec * 1000 });
+    }
 
     // 3) 앱에서 합치기
     return rows.map((r) => {
@@ -182,15 +208,34 @@ class FriendsService {
         theirShareLevel: theirLevel,
         isOnline: !!(r.their_show_status && loc && Date.now() - new Date(loc.measuredAt).getTime() < ONLINE_WINDOW_MS),
       };
+      const contact = contacts.get(r.id);
+      const status = r.their_show_status ? contactStatus(loc, contact, thresholds.get(r.id), now) : null;
+      // 공유를 끈 사람은 마지막 위치도 숨깁니다 (설계서 4.6, 20장 Q3 제안값 '숨김')
+      if (status?.contactState === 'sharing_off') {
+        Object.assign(friend, status);
+        return friend;
+      }
+      if (status) {
+        Object.assign(friend, status);
+        // 새 엔진은 머무는 동안 위치를 보내지 않으므로, 연락이 살아 있으면 온라인입니다
+        if (status.contactState !== 'stale' && status.contactState !== 'no_contact') friend.isOnline = true;
+      }
       if (loc) {
         const exact = theirLevel === 'exact';
         friend.location = {
           latitude: exact ? loc.latitude : blur(loc.latitude),
           longitude: exact ? loc.longitude : blur(loc.longitude),
           updatedAt: loc.measuredAt,
+          // 오차 원 (설계서 13장). 흐림으로 공유하면 주지 않습니다
+          ...(exact && loc.accuracy != null ? { accuracy: Math.round(loc.accuracy) } : {}),
         };
+        if (exact && r.their_show_status && loc.heading != null) friend.heading = Math.round(loc.heading);
+        if (r.their_show_status && loc.motionState) friend.motionState = loc.motionState;
+        if (liveNow.has(r.id) && exact) friend.live = true;
         if (exact && loc.speed != null) friend.speedKmh = Math.round(loc.speed * 3.6);
-        if (r.their_share_battery && loc.battery != null) friend.batteryLevel = loc.battery;
+        // 배터리는 마지막 연락(위치·생존 신호 중 나중 것) 값. 새 엔진은 머무는 동안 생존 신호로만 배터리를 보냅니다
+        const battery = contact?.battery ?? loc.battery;
+        if (r.their_share_battery && battery != null) friend.batteryLevel = battery;
         // 상태 공개를 끈 친구는 머문 시간도 보이지 않아야 합니다 (그 자체가 상태입니다)
         const since = r.their_show_status ? stayedSince.get(r.id) : undefined;
         if (since) friend.stayedSince = since.toISOString();
@@ -199,6 +244,34 @@ class FriendsService {
       return friend;
     });
   }
+}
+
+/**
+ * 마지막 연락으로 보는 상태 (설계서 11장). 상태 공개를 켠 친구에게만 줍니다.
+ * 위치 점과 생존 신호 중 나중 것을 '마지막 연락' 으로 봅니다
+ */
+export function contactStatus(
+  loc: CurrentLocation | undefined,
+  contact: LastContact | undefined,
+  threshold: { staleMs: number; noContactMs: number } | undefined,
+  now: number,
+): Pick<FriendResponse, 'lastContactAt' | 'contactState' | 'lowAccuracy'> | null {
+  const times = [contact?.at, loc?.measuredAt].filter((v): v is string => !!v).map((v) => Date.parse(v));
+  if (times.length === 0 || !threshold) return null;
+  const last = Math.max(...times);
+  const out: Pick<FriendResponse, 'lastContactAt' | 'contactState' | 'lowAccuracy'> = { lastContactAt: new Date(last).toISOString() };
+  const permission = contact?.permission;
+  if (permission && ((permission.location && permission.location !== 'always') || permission.precise === false)) out.lowAccuracy = true;
+  // 공유 끔은 그 뒤에 다른 연락이 없을 때만 (다시 켜면 위치가 옵니다)
+  if (contact?.eventType === 'SHARING_OFF' && (!loc || Date.parse(contact.at) >= Date.parse(loc.measuredAt))) {
+    return { ...out, contactState: 'sharing_off' };
+  }
+  const elapsed = now - last;
+  if (elapsed > threshold.noContactMs) out.contactState = 'no_contact';
+  else if (elapsed > threshold.staleMs) out.contactState = 'stale';
+  else if (contact?.eventType === 'LOW_BATTERY') out.contactState = 'low_battery';
+  else out.contactState = 'ok';
+  return out;
 }
 
 // 상대를 가리키는 방법은 둘 중 하나입니다: 8자리 ID 로 찾은 사용자 ID, 또는 QR 토큰

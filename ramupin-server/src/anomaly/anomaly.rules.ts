@@ -150,6 +150,13 @@ export function distanceM(aLat: number, aLng: number, bLat: number, bLng: number
 
 export interface StatusSnapshot {
   lastMeasuredAt: Date;
+  /**
+   * 위치든 생존 신호든 마지막 연락 (설계서 11장, 12-09). 새 위치 엔진은 머무는 동안 위치를 보내지 않고
+   * 생존 신호만 보내므로, 신호 두절은 이것으로 잽니다. 없으면 lastMeasuredAt
+   */
+  lastContactAt?: Date;
+  /** 새 위치 엔진의 생존 신호 주기(초). 두절 첫 단계를 '갱신 지연'(주기 × 2)보다 이르게 울리지 않습니다 */
+  engineHeartbeatSec?: number | null;
   lastBattery: number | null;
   lastCharging: boolean | null;
   fixedSince: Date;
@@ -172,15 +179,22 @@ export function detect(status: StatusSnapshot, now: Date, prefs: AlertPrefs = DE
   const minutes = (from: Date) => (now.getTime() - from.getTime()) / 60_000;
   const found: Detection[] = [];
 
-  const sinceLastPoint = minutes(status.lastMeasuredAt);
+  // 마지막 연락 (위치 점 또는 생존 신호). 옛 앱은 위치 점뿐입니다
+  const lastSignal = status.lastContactAt && status.lastContactAt > status.lastMeasuredAt ? status.lastContactAt : status.lastMeasuredAt;
+  const sinceLastPoint = minutes(lastSignal);
   const battery = status.lastBattery;
 
   // ── 신호 두절: 마지막 배터리가 20% 이상일 때만. 그보다 낮으면 그냥 방전으로 봅니다
-  const noSignalStage = stageFor(ANOMALY_RULES.noSignal, sinceLastPoint);
+  // 새 엔진은 생존 신호가 30분마다라, '갱신 지연'(주기 × 2) 전 단계는 울리지 않습니다 (설계서 7장 STALE_THRESHOLD)
+  const staleMinutes = status.engineHeartbeatSec ? (status.engineHeartbeatSec * 2) / 60 : 0;
+  const noSignalStage = stageFor(
+    ANOMALY_RULES.noSignal.filter((s) => s.afterMinutes >= staleMinutes),
+    sinceLastPoint,
+  );
   if (noSignalStage !== null) {
     if (battery != null && battery >= ANOMALY_RULES.noSignalMinBatteryPercent) {
       // 끊기기 전 마지막 점까지 한자리에 있던 시간. 둘 다 끊긴 뒤로는 안 바뀌므로 단계가 올라가도 갈래가 그대로입니다
-      const stayedMinutes = (status.lastMeasuredAt.getTime() - status.fixedSince.getTime()) / 60_000;
+      const stayedMinutes = (lastSignal.getTime() - status.fixedSince.getTime()) / 60_000;
       const track = stayedMinutes >= ANOMALY_RULES.noSignalStayedMinutes ? 'no_signal_still' : 'no_signal';
       return [{ track, stage: noSignalStage }];
     }

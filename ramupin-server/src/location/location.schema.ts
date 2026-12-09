@@ -51,11 +51,44 @@ export interface UserStatusTable {
   fixed_since: Date;
   /** 배터리가 0% 가 된 시각 (0% 를 벗어나면 null) */
   battery_zero_since: Date | null;
+  /** 위치든 생존 신호든 마지막으로 연락이 온 시각 (설계서 11장, 0011). 신호 두절은 이것으로 잽니다 */
+  last_contact_at: Date;
+  /** 새 위치 엔진이면 생존 신호 주기(초). 옛 앱은 null */
+  engine_heartbeat_sec: number | null;
   updated_at: Generated<Date>;
+}
+
+/** 체류 (설계서 12.1, 0011) */
+export interface StaysTable {
+  id: Generated<string>;
+  user_id: string;
+  latitude_enc: Buffer;
+  longitude_enc: Buffer;
+  radius_m: number;
+  started_at: Date;
+  ended_at: Date | null;
+  created_at: Generated<Date>;
+}
+
+/** 이동 구간 (설계서 12.1, 0011) */
+export interface TripsTable {
+  id: Generated<string>;
+  user_id: string;
+  started_at: Date;
+  ended_at: Date | null;
+  /** { p: [[위도, 경도, ms]], m: { 이동 수단: 개수 } } 암호화 */
+  path_enc: Buffer;
+  point_count: Generated<number>;
+  raw_count: Generated<number>;
+  distance_m: Generated<number>;
+  mode: string | null;
+  created_at: Generated<Date>;
 }
 
 export interface LocationDatabase {
   'location.location_points': LocationPointsTable;
   'location.location_access_logs': LocationAccessLogsTable;
   'location.user_status': UserStatusTable;
+  'location.stays': StaysTable;
+  'location.trips': TripsTable;
 }

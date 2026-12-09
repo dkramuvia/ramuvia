@@ -37,6 +37,13 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
   /** 이 서버에서 마지막으로 알린 값. 같은 말을 반복해서 보내지 않기 위한 것뿐입니다 */
   private readonly watchMode = new Map<string, boolean>();
   private heartbeat: NodeJS.Timeout | null = null;
+  /** 보는 사람이 생겼거나 아직 보고 있을 때 (LIVE 요청, location/live.service.ts). 순환 의존을 피하려고 등록 방식 */
+  private watchListener: ((targetId: string, on: boolean) => void) | null = null;
+
+  /** 위치 모듈의 LIVE 서비스가 등록합니다 */
+  onWatchChange(listener: (targetId: string, on: boolean) => void) {
+    this.watchListener = listener;
+  }
   /** 숨김 여부를 잠깐 기억해 둡니다. 위치는 1분에 한 번 올라오므로 매번 DB 를 읽을 이유가 없습니다 */
   private readonly hideCache = new Map<string, { hidden: boolean; at: number }>();
 
@@ -69,7 +76,11 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
       await this.watchers.touch(watching, socket.id);
       for (const id of watching) targets.add(id);
     }
-    for (const id of targets) this.server.to(`user:${id}`).emit('watch-mode', { on: true });
+    for (const id of targets) {
+      this.server.to(`user:${id}`).emit('watch-mode', { on: true });
+      // 아직 보고 있음 → LIVE 가 끊겼으면 다시 요청 (설계서 10장 7번 연장)
+      this.watchListener?.(id, true);
+    }
   }
 
   async handleConnection(client: Socket) {
@@ -83,6 +94,8 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
       return this.reject(client, 'TOKEN_INVALID');
     }
     if (!payload.sid) return this.reject(client, 'SESSION_REVOKED');
+    // 위치 엔진 전용 토큰으로는 실시간 연결(채팅·친구 위치)을 못 엽니다
+    if (payload.scope === 'loc') return this.reject(client, 'TOKEN_INVALID');
     try {
       // 기기 1대 로그인: 끊긴 기기는 실시간 연결도 거절
       await this.sessions.assertActive(payload.sub, payload.sid);
@@ -142,6 +155,8 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
   /** 보는 사람이 있는지 세어 보고, 달라졌으면 그 사람 폰에 알립니다 */
   private async syncWatchMode(targetId: string) {
     const on = (await this.watchers.count(targetId)) > 0;
+    // 새로 보기 시작한 사람이 있으면 LIVE 요청 (설계서 10장 4번). 여러 명이 봐도 LIVE 서비스가 한 번만 보냅니다
+    this.watchListener?.(targetId, on);
     if (this.watchMode.get(targetId) === on) return;
     this.watchMode.set(targetId, on);
     this.server?.to(`user:${targetId}`).emit('watch-mode', { on });

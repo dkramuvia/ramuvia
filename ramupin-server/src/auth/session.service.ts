@@ -43,7 +43,15 @@ export interface AccessTokenPayload {
   sub: string;
   /** 세션 ID. 가드가 "지금 이 사용자의 활성 세션인지" 매 요청 확인 */
   sid?: string;
+  /**
+   * 'loc' = 위치 엔진 전용 토큰 (설계서 3.1, 12-09). 폰의 네이티브 위치 엔진이 앱 화면 없이 위치·생존 신호를
+   * 보낼 때만 씁니다. 가드가 @EngineTokenOk() 가 붙은 곳 말고는 거절합니다
+   */
+  scope?: 'loc';
 }
+
+/** 위치 엔진 토큰 수명. 세션이 끊기면(다른 기기 로그인·로그아웃) 수명과 상관없이 가드가 거절합니다 */
+export const ENGINE_TOKEN_TTL = '30d';
 
 /** Redis: 사용자별 활성 세션 ID 캐시 (없으면 '-') */
 const activeKey = (userId: string) => `auth:active-session:${userId}`;
@@ -342,6 +350,13 @@ export class SessionService {
       // 옛 값이 남지 않도록 지워서 가드가 DB 로 확인하게 함 (이것도 실패하면 최대 ACTIVE_CACHE_SEC 동안 옛 값)
       await this.redis.del(activeKey(userId)).catch(() => undefined);
     });
+  }
+
+  /** 위치 엔진 전용 토큰 (scope 'loc'). 앱이 로그인 상태에서 받아 네이티브 엔진에 넘깁니다 */
+  async issueEngineToken(userId: string, sessionId: string): Promise<{ token: string; expiresAt: string }> {
+    const token = await this.jwt.signAsync({ sub: userId, sid: sessionId, scope: 'loc' } satisfies AccessTokenPayload, { expiresIn: ENGINE_TOKEN_TTL });
+    const { exp } = this.jwt.decode<{ exp: number }>(token);
+    return { token, expiresAt: new Date(exp * 1000).toISOString() };
   }
 
   private async issueTokens(userId: string, sessionId: string, refreshToken: string, refreshExpiresAt: Date): Promise<TokenPair> {

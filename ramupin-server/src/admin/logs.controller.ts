@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { parseInput } from '../common/app-error.js';
 import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
 import { LocationService } from '../location/location.service.js';
+import { EngineMetrics } from '../location/engine-metrics.js';
 import { AdminGuard } from './admin.guard.js';
 
 /**
@@ -31,7 +32,26 @@ export class LogsController {
   constructor(
     @Inject(MAIN_DB) private readonly db: MainDb,
     private readonly location: LocationService,
+    private readonly metrics: EngineMetrics,
   ) {}
+
+  /** 위치 엔진 지표 (위치수집 설계서 1.3·17.1). q 가 있으면 그 사람의 최근 7일, 없으면 오늘 전송이 많은 순 */
+  @Get('engine-metrics')
+  async engineMetrics(@Query() query: unknown) {
+    const { q } = parseInput(listQuery, query);
+    if (q) {
+      const userId = await this.userIdOf(q);
+      return { user: q, days: await this.metrics.forUser(userId, 7) };
+    }
+    const top = await this.metrics.top(undefined, 50);
+    const users = await this.publicIds(top.map((t) => t.userId));
+    const rows = [];
+    for (const t of top) {
+      const [today] = await this.metrics.forUser(t.userId, 1);
+      rows.push({ user: users.get(t.userId) ?? null, counts: today.counts });
+    }
+    return { rows };
+  }
 
   /** 관리자 접근기록 (최근 순) */
   @Get('access-logs')

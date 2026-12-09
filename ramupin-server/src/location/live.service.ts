@@ -1,0 +1,114 @@
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import type { Redis } from 'ioredis';
+
+import { ChatGateway } from '../chat/chat.gateway.js';
+import { PushService } from '../push/push.service.js';
+import { REDIS } from '../redis/redis.module.js';
+import { LocationService } from './location.service.js';
+import { EngineMetrics } from './engine-metrics.js';
+
+/**
+ * LIVE (실시간 보기) — 위치수집 설계서 v1.0 10장, 5단계.
+ *
+ *   1. 친구가 지도에서 이 사람을 보기 시작하면(소켓 'watch') 게이트웨이가 알려 줍니다
+ *   2. 이 사람 폰에 LIVE 요청 푸시(데이터만, 높은 우선순위)를 보냅니다. 여러 명이 봐도 한 번
+ *   3. 폰은 LIVE_INTERVAL 마다 좌표를 즉시 보내고, 서버는 받은 위치 응답에 `watched` 를 실어 줍니다
+ *      → 보는 사람이 있으면 폰이 스스로 연장하고, 없으면 바로 끝냅니다 (따로 종료 푸시를 쓰지 않음)
+ *   4. 폰은 종료 신호를 못 받아도 LIVE_MAX_DURATION 이 지나면 스스로 끝냅니다
+ *
+ * 푸시 남용 방지 (10장): 같은 사람에게 최소 1분 간격, 시간당 10회까지.
+ * 폰이 응답(LIVE 좌표)을 보내고 있으면 다시 보내지 않습니다.
+ */
+
+/** 같은 사람에게 LIVE 요청 푸시를 보내는 최소 간격 */
+export const LIVE_PUSH_MIN_GAP_SEC = 60;
+/** 시간당 최대 LIVE 요청 푸시 */
+export const LIVE_PUSH_MAX_PER_HOUR = 10;
+
+const liveKey = (userId: string) => `loc:live:${userId}`;
+const ackKey = (userId: string) => `loc:live:ack:${userId}`;
+const requestedKey = (userId: string) => `loc:live:req:${userId}`;
+const gapKey = (userId: string) => `loc:live:gap:${userId}`;
+const hourKey = (userId: string, hour: number) => `loc:live:hour:${userId}:${hour}`;
+
+@Injectable()
+export class LiveService implements OnModuleInit {
+  private readonly logger = new Logger(LiveService.name);
+
+  constructor(
+    @Inject(REDIS) private readonly redis: Redis,
+    private readonly gateway: ChatGateway,
+    private readonly push: PushService,
+    private readonly location: LocationService,
+    private readonly metrics: EngineMetrics,
+  ) {}
+
+  onModuleInit() {
+    this.gateway.onWatchChange((targetId, on) => {
+      if (!on) return;
+      void this.request(targetId).catch((error) => this.logger.warn(`LIVE 요청 실패 user=${targetId}: ${String(error)}`));
+    });
+  }
+
+  /** 보는 사람이 있음 → LIVE 가 돌고 있지 않으면 요청합니다 */
+  async request(targetId: string, now = Date.now()): Promise<boolean> {
+    const params = await this.location.engineParamsFor(targetId);
+    const [until, ack] = await this.redis.mget(liveKey(targetId), ackKey(targetId));
+    // 폰이 LIVE 좌표를 보내는 중이고 아직 넉넉하면 아무것도 안 합니다 (폰이 위치 응답으로 연장)
+    if (ack && Number(until ?? 0) - now > params.liveKeepaliveSec * 1000) return false;
+    if (!(await this.allowPush(targetId, now))) return false;
+
+    const durationSec = params.liveMaxDurationSec;
+    await this.redis.set(liveKey(targetId), String(now + durationSec * 1000), 'PX', durationSec * 1000);
+    await this.redis.set(requestedKey(targetId), String(now), 'EX', 600);
+    const sent = await this.push.sendEngineSignal(targetId, { type: 'live', durationSec: String(durationSec), intervalSec: String(params.liveIntervalSec) });
+    await this.metrics.add(targetId, { livePush: 1 });
+    this.logger.log(`LIVE 요청 user=${targetId} 기기 ${sent}대`);
+    return sent > 0;
+  }
+
+  /** 1분 간격·시간당 10회 (설계서 10장 푸시 남용 방지) */
+  private async allowPush(targetId: string, now: number): Promise<boolean> {
+    const gapOk = await this.redis.set(gapKey(targetId), '1', 'EX', LIVE_PUSH_MIN_GAP_SEC, 'NX');
+    if (gapOk !== 'OK') return false;
+    const hour = Math.floor(now / 3_600_000);
+    const [[, count]] = (await this.redis.multi().incr(hourKey(targetId, hour)).expire(hourKey(targetId, hour), 3600).exec()) as [[unknown, number], unknown];
+    if (count > LIVE_PUSH_MAX_PER_HOUR) {
+      this.logger.warn(`LIVE 요청 시간당 ${LIVE_PUSH_MAX_PER_HOUR}회 초과 user=${targetId}`);
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * 폰이 위치를 보냈을 때. LIVE 좌표가 왔으면 응답한 것으로 적고(첫 응답 시간 측정), 보는 사람이 있으면 연장합니다.
+   * @returns 폰에 돌려줄 값: 보는 사람이 있는지, LIVE 를 언제까지 유지할지
+   */
+  async onUpload(userId: string, liveEvents: number, now = Date.now()): Promise<{ watched: boolean; liveUntil: string | null }> {
+    const watched = await this.gateway.hasWatchers(userId);
+    if (liveEvents > 0) {
+      const first = await this.redis.set(ackKey(userId), '1', 'EX', 30, 'GET');
+      if (first === null) {
+        // 요청 → 첫 LIVE 좌표까지 걸린 시간 (설계서 1.3 'LIVE 응답 10초 이내')
+        const requested = Number((await this.redis.get(requestedKey(userId))) ?? 0);
+        if (requested > 0 && now - requested < 600_000) await this.metrics.add(userId, { liveAcks: 1, liveLatencyMs: now - requested });
+      }
+    }
+    if (!watched) {
+      await this.redis.del(liveKey(userId), ackKey(userId));
+      return { watched: false, liveUntil: null };
+    }
+    const params = await this.location.engineParamsFor(userId);
+    const until = now + params.liveMaxDurationSec * 1000;
+    // 폰이 이미 LIVE 중일 때만 연장합니다 (요청 전이면 request 가 켭니다)
+    if (liveEvents > 0) await this.redis.set(liveKey(userId), String(until), 'PX', params.liveMaxDurationSec * 1000);
+    return { watched: true, liveUntil: liveEvents > 0 ? new Date(until).toISOString() : null };
+  }
+
+  /** 지금 LIVE 중인 사람들 (친구 지도의 '실시간' 배지, 설계서 13장) */
+  async liveSet(userIds: string[]): Promise<Set<string>> {
+    if (userIds.length === 0) return new Set();
+    const values = await this.redis.mget(userIds.map(ackKey));
+    return new Set(userIds.filter((_, i) => values[i] !== null));
+  }
+}

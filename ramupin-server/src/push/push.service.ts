@@ -263,6 +263,26 @@ export class PushService implements OnModuleInit {
     return { sent };
   }
 
+  /**
+   * 알림 없이 데이터만, 안드로이드 기기에 높은 우선순위로 (위치수집 설계서 10장 LIVE 요청).
+   * 사용자에게 보이는 알림이 아니라 위치 엔진을 깨우는 신호라 알림 설정(방해 금지 등)과 상관없이 보냅니다
+   */
+  async sendEngineSignal(userId: string, data: Record<string, string>, ttlSec = 60): Promise<number> {
+    const messaging = this.messaging;
+    if (!messaging) return 0;
+    const rows = await this.db.selectFrom('member.push_tokens').select('token').where('user_id', '=', userId).where('platform', '=', 'android').execute();
+    if (rows.length === 0) return 0;
+    const tokens = rows.map((r) => r.token);
+    const response = await messaging.sendEachForMulticast({
+      tokens,
+      data: { ...data, engine: '1' },
+      // 절전(Doze) 중에도 깨우려면 높은 우선순위. 늦게 도착한 요청은 쓸모가 없으니 짧게 둡니다
+      android: { priority: 'high', ttl: ttlSec * 1000 },
+    });
+    await this.cleanUpDeadTokens(tokens, response.responses);
+    return response.successCount;
+  }
+
   /** 더 이상 쓸 수 없는 토큰을 지웁니다 (앱 삭제·토큰 만료) */
   private async cleanUpDeadTokens(tokens: string[], responses: { success: boolean; error?: { code: string } }[]) {
     const dead = tokens.filter((_, i) => {

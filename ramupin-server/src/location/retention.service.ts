@@ -27,6 +27,8 @@ const INTERVAL_MS = 24 * 60 * 60_000;
 const FIRST_RUN_DELAY_MS = 60_000;
 /** 사람별로 지울 때 한 번에 묶는 인원. 한 문장이 너무 오래 잠그지 않게 나눕니다 */
 const USER_BATCH = 500;
+/** 체류·이동 구간 보관 일수 (설계서 12.4 제안) */
+export const STAY_TRIP_KEEP_DAYS = 30;
 
 @Injectable()
 export class RetentionService implements OnModuleInit, OnApplicationShutdown {
@@ -58,12 +60,24 @@ export class RetentionService implements OnModuleInit, OnApplicationShutdown {
       await this.ensurePartitions();
       const dropped = await this.dropExpired();
       const deleted = env.LOCATION_PLAN_RETENTION ? await this.deleteByPlan() : 0;
+      await this.deleteOldStaysTrips();
       return { dropped, deleted };
     } catch (error) {
       // 하루에 한 번이라 다음 차례까지 시간이 있습니다. 죽지 않고 로그만 남깁니다
       this.logger.error(`위치 보관 배치 실패: ${String(error)}`);
       return { dropped: 0, deleted: 0 };
     }
+  }
+
+  /**
+   * 체류·이동 구간은 30일 (위치수집 설계서 12.4 제안값, 20장 Q6 확정 전).
+   * 진행 중(끝나지 않은) 구간은 남깁니다. 원본 위치(location_points)의 보관 기간은 바꾸지 않습니다
+   */
+  async deleteOldStaysTrips(now = Date.now()): Promise<number> {
+    const before = new Date(now - STAY_TRIP_KEEP_DAYS * 86_400_000);
+    const stays = await this.db.deleteFrom('location.stays').where('ended_at', '<', before).executeTakeFirst();
+    const trips = await this.db.deleteFrom('location.trips').where('ended_at', '<', before).executeTakeFirst();
+    return Number(stays.numDeletedRows ?? 0) + Number(trips.numDeletedRows ?? 0);
   }
 
   /**
@@ -100,14 +114,20 @@ export class RetentionService implements OnModuleInit, OnApplicationShutdown {
           WHERE user_id = ANY(${batch}::uuid[])
             AND measured_at < now() - make_interval(days => ${days})
         `.execute(this.db);
-        // 아직 머무는 중(left_at 없음)인 곳은 지금 위치라 남깁니다
+        // 아직 머무는(이동하는) 중인 것(ended_at 없음)은 지금 상태라 남깁니다
         const stays = await sql`
           DELETE FROM location.stays
           WHERE user_id = ANY(${batch}::uuid[])
-            AND left_at IS NOT NULL
-            AND left_at < now() - make_interval(days => ${days})
+            AND ended_at IS NOT NULL
+            AND ended_at < now() - make_interval(days => ${days})
         `.execute(this.db);
-        deleted += Number(points.numAffectedRows ?? 0) + Number(stays.numAffectedRows ?? 0);
+        const trips = await sql`
+          DELETE FROM location.trips
+          WHERE user_id = ANY(${batch}::uuid[])
+            AND ended_at IS NOT NULL
+            AND ended_at < now() - make_interval(days => ${days})
+        `.execute(this.db);
+        deleted += Number(points.numAffectedRows ?? 0) + Number(stays.numAffectedRows ?? 0) + Number(trips.numAffectedRows ?? 0);
       }
     }
     if (deleted > 0) this.logger.warn(`등급별 보관 기간이 지난 위치 ${deleted}건을 지웠습니다`);

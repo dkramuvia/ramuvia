@@ -3,14 +3,15 @@ import type { Redis } from 'ioredis';
 import { sql, type Kysely } from 'kysely';
 
 import { ChatGateway } from '../chat/chat.gateway.js';
-import { encryptOptional, encryptValue, readCoords } from '../common/location-crypto.js';
+import { decryptLocation, encryptLocation, encryptOptional, encryptValue, readCoords } from '../common/location-crypto.js';
 import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
 import { REDIS } from '../redis/redis.module.js';
 import type { LocationDatabase } from './location.schema.js';
 import { walkStayAnchor } from './stay-anchor.js';
 import { resolvePolicy } from '../config/policy.js';
-import { engineParams } from './engine-params.js';
+import { engineParams, type EngineParams } from './engine-params.js';
 import { dropSpeedOutliers, newSeqOnly } from './ingest-rules.js';
+import { OPEN_TRIP_MAX_POINTS, dominantMode, pathDistanceM, simplifyPath, type PathPoint } from './trip-path.js';
 
 export const LOCATION_DB = Symbol('LOCATION_DB');
 export type LocationDb = Kysely<LocationDatabase>;
@@ -100,6 +101,10 @@ export interface StatusThresholds {
 export interface UserStatusSnapshot {
   userId: string;
   lastMeasuredAt: Date;
+  /** 위치든 생존 신호든 마지막 연락 (설계서 11장). 신호 두절은 이것으로 잽니다 */
+  lastContactAt: Date;
+  /** 새 위치 엔진의 생존 신호 주기(초). 옛 앱은 null */
+  engineHeartbeatSec: number | null;
   lastBattery: number | null;
   lastCharging: boolean | null;
   fixedSince: Date;
@@ -117,6 +122,9 @@ export interface CurrentLocation {
   measuredAt: string;
   /** 폰이 이 점에서 '이동 중' 이라고 판단했는지 (11-27, 예전 앱은 속도로만). 친구 지도 배지에 씁니다 */
   moving?: boolean;
+  /** 새 위치 엔진: 이동 수단 (WALKING·VEHICLE ...)과 진행 방향 (친구 지도 '이동 중 · 걷기', 예측 이동) */
+  motionState?: string;
+  heading?: number | null;
 }
 
 /**
@@ -146,7 +154,7 @@ const PARAMS_CACHE_MS = 5 * 60_000;
 export class LocationService {
   private readonly logger = new Logger(LocationService.name);
 
-  private readonly paramsCache = new Map<string, { at: number; speedOutlierKmh: number }>();
+  private readonly paramsCache = new Map<string, { at: number; params: EngineParams }>();
 
   constructor(
     @Inject(LOCATION_DB) private readonly db: LocationDb,
@@ -192,6 +200,15 @@ export class LocationService {
       .execute();
 
     await this.updateStatus(userId, sorted);
+    // 체류·이동 구간 (설계서 12.1·12.2 규칙 6). 새 엔진이 보낸 출발·도착·이동 점만 봅니다
+    if (sorted.some((p) => p.eventType)) {
+      try {
+        await this.updateStaysTrips(userId, sorted);
+      } catch (error) {
+        // 구간 정리가 실패해도 원본 위치 저장은 끝났습니다
+        this.logger.error(`체류·이동 구간 갱신 실패 user=${userId}: ${String(error)}`);
+      }
+    }
 
     const saved = results.reduce((sum, r) => sum + Number(r.numInsertedOrUpdatedRows ?? 0), 0);
     return { received: sorted.length, saved };
@@ -223,6 +240,8 @@ export class LocationService {
       measuredAt: latest.measuredAt,
       ...(latest.state === 'moving' || latest.state === 'still' ? { moving: latest.state === 'moving' } : {}),
       ...movingFromEngine(latest),
+      ...(latest.motionState ? { motionState: latest.motionState } : {}),
+      ...(latest.heading != null && latest.heading >= 0 ? { heading: latest.heading } : {}),
     };
     // 규칙 3: 늦게 도착한 옛날 점이 최신 위치를 덮어쓰지 않게 비교
     // 시각으로 비교합니다. 예전에 저장된 값에는 +09:00 모양이 남아 있을 수 있어 글자로 비교하면 틀립니다
@@ -278,6 +297,39 @@ export class LocationService {
       os: lastEvent?.os ?? prev?.os ?? null,
     };
     await this.redis.set(contactKey(userId), JSON.stringify(contact), 'EX', 30 * 24 * 60 * 60);
+
+    // 이상징후 감시가 읽는 표에도 '마지막 연락' 을 적습니다. 위치 없이 생존 신호만 와도 신호 두절이 아닙니다.
+    // 행이 없으면(위치를 한 번도 못 받음) 만들지 않습니다 — 좌표 칸이 비면 안 됩니다
+    const fromEngine = [...points, ...events].some((x) => !!x.engineState);
+    const heartbeatSec = fromEngine ? (await this.engineParamsFor(userId)).heartbeatIntervalSec : null;
+    const battery = lastEvent?.battery ?? null;
+    await this.db
+      .updateTable('location.user_status')
+      .set((eb) => ({
+        last_contact_at: new Date(),
+        engine_heartbeat_sec: heartbeatSec,
+        // 생존 신호에 실린 배터리도 반영합니다 (머무는 동안은 위치 점이 없으므로)
+        ...(lastEvent && battery != null && points.length === 0
+          ? {
+              last_battery: battery,
+              last_charging: lastEvent.charging ?? null,
+              battery_zero_since: battery === 0 ? eb.fn.coalesce('battery_zero_since', eb.val(new Date())) : eb.val(null),
+            }
+          : {}),
+      }))
+      .where('user_id', '=', userId)
+      .execute();
+  }
+
+  /** 여러 사람의 마지막 연락 (친구 목록의 '갱신 지연'·'연락 확인 필요', 설계서 11장) */
+  async getContacts(userIds: string[]): Promise<Map<string, LastContact>> {
+    const result = new Map<string, LastContact>();
+    if (userIds.length === 0) return result;
+    const values = await this.redis.mget(userIds.map(contactKey));
+    values.forEach((value, i) => {
+      if (value) result.set(userIds[i], JSON.parse(value) as LastContact);
+    });
+    return result;
   }
 
   /** 마지막 통신 (없으면 null). 4단계 생존 신호 판정에서 씁니다 */
@@ -287,12 +339,114 @@ export class LocationService {
   }
 
   private async speedOutlierKmh(userId: string): Promise<number> {
+    return (await this.engineParamsFor(userId)).speedOutlierKmh;
+  }
+
+  /** 이 사람 등급의 위치 엔진 파라미터 (설계서 7장). 5분 기억합니다 */
+  async engineParamsFor(userId: string): Promise<EngineParams> {
     const hit = this.paramsCache.get(userId);
-    if (hit && Date.now() - hit.at < PARAMS_CACHE_MS) return hit.speedOutlierKmh;
-    const speedOutlierKmh = engineParams(await resolvePolicy(this.mainDb, userId)).speedOutlierKmh;
-    this.paramsCache.set(userId, { at: Date.now(), speedOutlierKmh });
+    if (hit && Date.now() - hit.at < PARAMS_CACHE_MS) return hit.params;
+    const params = engineParams(await resolvePolicy(this.mainDb, userId));
     if (this.paramsCache.size > 10_000) this.paramsCache.clear();
-    return speedOutlierKmh;
+    this.paramsCache.set(userId, { at: Date.now(), params });
+    return params;
+  }
+
+  /**
+   * 체류·이동 구간 (설계서 12.1, 12.2 규칙 6, 12.3).
+   *   DEPART → 열린 체류를 닫고 이동 구간을 엽니다
+   *   MOVE·LIVE → 열린 이동 구간에 점을 붙입니다 (너무 길어지면 중간에 줄임)
+   *   ARRIVE → 이동 구간을 닫으며 경로를 단순화하고, 그 자리에 체류를 엽니다
+   * 생존 신호는 여기 오지 않습니다 (위치 점이 아님, 12.3)
+   */
+  private async updateStaysTrips(userId: string, sorted: LocationPointInput[]) {
+    for (const p of sorted) {
+      const at = new Date(p.measuredAt);
+      const event = p.eventType;
+      if (event === 'DEPART') {
+        await this.db.updateTable('location.stays').set({ ended_at: at }).where('user_id', '=', userId).where('ended_at', 'is', null).execute();
+        await this.closeTrip(userId, at);
+        await this.db
+          .insertInto('location.trips')
+          .values({ user_id: userId, started_at: at, path_enc: encryptLocation(tripBody([[p.latitude, p.longitude, at.getTime()]], modeCount(p))), mode: null, raw_count: 1, point_count: 1 })
+          .onConflict((oc) => oc.column('user_id').where('ended_at', 'is', null).doNothing())
+          .execute();
+      } else if (event === 'MOVE' || event === 'LIVE') {
+        await this.appendTrip(userId, p, at);
+      } else if (event === 'ARRIVE') {
+        await this.appendTrip(userId, p, at);
+        await this.closeTrip(userId, at);
+        await this.db.updateTable('location.stays').set({ ended_at: at }).where('user_id', '=', userId).where('ended_at', 'is', null).execute();
+        const params = await this.engineParamsFor(userId);
+        await this.db
+          .insertInto('location.stays')
+          .values({ user_id: userId, latitude_enc: encryptValue(p.latitude), longitude_enc: encryptValue(p.longitude), radius_m: Math.max(params.stopRadiusM, Math.round(p.accuracy ?? 0)), started_at: at })
+          .execute();
+      }
+    }
+  }
+
+  private async appendTrip(userId: string, p: LocationPointInput, at: Date) {
+    const open = await this.db.selectFrom('location.trips').select(['id', 'path_enc', 'raw_count']).where('user_id', '=', userId).where('ended_at', 'is', null).executeTakeFirst();
+    if (!open) return;
+    const body = decryptLocation<TripBody>(open.path_enc);
+    const last = body.p[body.p.length - 1];
+    // 늦게 온 옛 점은 붙이지 않습니다 (순서가 뒤집히면 경로가 꼬임)
+    if (last && last[2] >= at.getTime()) return;
+    body.p.push([p.latitude, p.longitude, at.getTime()]);
+    const mode = p.motionState;
+    if (mode) body.m[mode] = (body.m[mode] ?? 0) + 1;
+    if (body.p.length > OPEN_TRIP_MAX_POINTS) body.p = simplifyPath(body.p);
+    await this.db
+      .updateTable('location.trips')
+      .set({ path_enc: encryptLocation(body), point_count: body.p.length, raw_count: open.raw_count + 1 })
+      .where('id', '=', open.id)
+      .execute();
+  }
+
+  private async closeTrip(userId: string, at: Date) {
+    const open = await this.db.selectFrom('location.trips').select(['id', 'path_enc']).where('user_id', '=', userId).where('ended_at', 'is', null).executeTakeFirst();
+    if (!open) return;
+    const body = decryptLocation<TripBody>(open.path_enc);
+    const simplified = simplifyPath(body.p);
+    await this.db
+      .updateTable('location.trips')
+      .set({
+        ended_at: at,
+        path_enc: encryptLocation({ ...body, p: simplified }),
+        point_count: simplified.length,
+        distance_m: Math.round(pathDistanceM(body.p)),
+        mode: dominantMode(Object.entries(body.m).flatMap(([m, n]) => Array<string>(n).fill(m))),
+      })
+      .where('id', '=', open.id)
+      .execute();
+  }
+
+  /** 하루치 체류·이동 구간 (확인·관리자용). 좌표는 풀어서 줍니다 */
+  async staysAndTrips(userId: string, from: Date, to: Date) {
+    const stays = await this.db
+      .selectFrom('location.stays')
+      .selectAll()
+      .where('user_id', '=', userId)
+      .where('started_at', '<', to)
+      .where((eb) => eb.or([eb('ended_at', 'is', null), eb('ended_at', '>=', from)]))
+      .orderBy('started_at')
+      .execute();
+    const trips = await this.db
+      .selectFrom('location.trips')
+      .selectAll()
+      .where('user_id', '=', userId)
+      .where('started_at', '<', to)
+      .where((eb) => eb.or([eb('ended_at', 'is', null), eb('ended_at', '>=', from)]))
+      .orderBy('started_at')
+      .execute();
+    return {
+      stays: stays.map((s) => ({ ...readCoords(s.latitude_enc, s.longitude_enc), radiusM: s.radius_m, startedAt: s.started_at, endedAt: s.ended_at })),
+      trips: trips.map((t) => {
+        const body = decryptLocation<TripBody>(t.path_enc);
+        return { startedAt: t.started_at, endedAt: t.ended_at, mode: t.mode, distanceM: t.distance_m, rawCount: t.raw_count, path: body.p };
+      }),
+    };
   }
 
   /**
@@ -337,6 +491,7 @@ export class LocationService {
         last_charging: latest.charging ?? null,
         fixed_since: stay.fixedSince,
         battery_zero_since: batteryZeroSince,
+        last_contact_at: new Date(),
         updated_at: new Date(),
       })
       .onConflict((oc) =>
@@ -350,6 +505,7 @@ export class LocationService {
           last_charging: eb.ref('excluded.last_charging'),
           fixed_since: eb.ref('excluded.fixed_since'),
           battery_zero_since: eb.ref('excluded.battery_zero_since'),
+          last_contact_at: eb.ref('excluded.last_contact_at'),
           updated_at: eb.ref('excluded.updated_at'),
         })),
       )
@@ -432,8 +588,8 @@ export class LocationService {
       .selectAll()
       .where((eb) =>
         eb.or([
-          // 신호가 끊긴 지 오래됨
-          eb('last_measured_at', '<', new Date(now - thresholds.noSignalMinutes * 60_000)),
+          // 신호가 끊긴 지 오래됨. 위치가 없어도 생존 신호가 오면 끊긴 게 아닙니다 (설계서 11장)
+          eb('last_contact_at', '<', new Date(now - thresholds.noSignalMinutes * 60_000)),
           // 한자리에 오래 머묾
           eb('fixed_since', '<', new Date(now - thresholds.fixedMinutes * 60_000)),
           // 배터리 0% 가 이어짐
@@ -459,7 +615,9 @@ export class LocationService {
   async deleteUserData(userId: string): Promise<{ points: number }> {
     const points = await this.db.deleteFrom('location.location_points').where('user_id', '=', userId).executeTakeFirst();
     await this.db.deleteFrom('location.user_status').where('user_id', '=', userId).execute();
-    await this.redis.del(currentKey(userId));
+    await this.db.deleteFrom('location.stays').where('user_id', '=', userId).execute();
+    await this.db.deleteFrom('location.trips').where('user_id', '=', userId).execute();
+    await this.redis.del(currentKey(userId), contactKey(userId));
     const deleted = Number(points.numDeletedRows ?? 0);
     this.logger.log(`탈퇴 사용자 위치 삭제: ${deleted}건`);
     return { points: deleted };
@@ -563,10 +721,14 @@ export class LocationService {
     const points = await sql`
       DELETE FROM location.location_points WHERE user_id = ${userId} ${from ? sql`AND measured_at >= ${from}` : sql``}
     `.execute(this.db);
+    // 체류·이동 구간 (설계서 12장). from 이후에 끝난(또는 진행 중인) 것까지 지웁니다
     const stays = await sql`
-      DELETE FROM location.stays WHERE user_id = ${userId} ${from ? sql`AND arrived_at >= ${from}` : sql``}
+      DELETE FROM location.stays WHERE user_id = ${userId} ${from ? sql`AND (ended_at IS NULL OR ended_at >= ${from})` : sql``}
     `.execute(this.db);
-    return Number(points.numAffectedRows ?? 0) + Number(stays.numAffectedRows ?? 0);
+    const trips = await sql`
+      DELETE FROM location.trips WHERE user_id = ${userId} ${from ? sql`AND (ended_at IS NULL OR ended_at >= ${from})` : sql``}
+    `.execute(this.db);
+    return Number(points.numAffectedRows ?? 0) + Number(stays.numAffectedRows ?? 0) + Number(trips.numAffectedRows ?? 0);
   }
 
   /**
@@ -698,6 +860,8 @@ function toSnapshot(r: {
   last_charging: boolean | null;
   fixed_since: Date;
   battery_zero_since: Date | null;
+  last_contact_at: Date;
+  engine_heartbeat_sec: number | null;
   last_latitude_enc: Buffer;
   last_longitude_enc: Buffer;
 }): UserStatusSnapshot {
@@ -705,6 +869,8 @@ function toSnapshot(r: {
   return {
     userId: r.user_id,
     lastMeasuredAt: r.last_measured_at,
+    lastContactAt: r.last_contact_at,
+    engineHeartbeatSec: r.engine_heartbeat_sec,
     lastBattery: r.last_battery,
     lastCharging: r.last_charging,
     fixedSince: r.fixed_since,
@@ -713,3 +879,18 @@ function toSnapshot(r: {
     lastLongitude: last.longitude,
   };
 }
+
+/** 이동 구간에 저장하는 몸통: 경로와 이동 수단별 점 개수 */
+interface TripBody {
+  p: PathPoint[];
+  m: Record<string, number>;
+}
+
+function tripBody(p: PathPoint[], m: Record<string, number>): TripBody {
+  return { p, m };
+}
+
+function modeCount(p: LocationPointInput): Record<string, number> {
+  return p.motionState ? { [p.motionState]: 1 } : {};
+}
+

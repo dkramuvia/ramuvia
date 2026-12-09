@@ -910,6 +910,13 @@
             </svg>
             위치정보 확인자료
           </button>
+          <div class="group">위치 엔진</div>
+          <button data-page="engine">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M4 19V5M4 19h16M8 15l3-4 3 2 4-6" />
+            </svg>
+            위치 엔진 지표
+          </button>
         </nav>
       </aside>
 
@@ -1235,6 +1242,31 @@
             </div>
           </div>
         </section>
+
+        <!-- 위치수집 설계서 v1.0 1.3·17.1 지표 (9단계) -->
+        <section id="page-engine" class="hidden">
+          <div class="panel">
+            <div class="panel-head">
+              <h2>위치 엔진 지표</h2>
+              <span class="hint">사용자·날짜(한국 시각)별. 2주 보관. 목표: 하루 전송 300건 이하 · LIVE 응답 10초 이내 · 오판정 시간당 1회 이하</span>
+            </div>
+            <div class="row" style="margin-bottom: 14px">
+              <input id="engineQuery" type="text" placeholder="8자리 ID (비우면 오늘 전송이 많은 순)" style="width: 280px" />
+              <button class="action" id="engineFind">보기</button>
+              <span class="msg" id="engineMsg"></span>
+            </div>
+            <div class="scroll">
+              <table class="grid-table">
+                <thead id="engineHead"></thead>
+                <tbody id="engineBody"></tbody>
+              </table>
+            </div>
+            <div class="sub" style="margin-top: 14px; line-height: 1.7">
+              전송 = 서버 호출 수 · 출발/도착/이동/생존 = 받은 이벤트 수 · LIVE 응답 = 요청 푸시부터 첫 실시간 좌표까지 평균 ·
+              헛걸림 = 이동 확인을 했는데 이동이 아니었던 횟수(폰 통계, 생존 신호로 받음) · GPS 사용 = 고정밀 위치를 켠 시간
+            </div>
+          </div>
+        </section>
       </div>
     </div>
 
@@ -1417,6 +1449,7 @@
         audit: ['변경 이력', '누가 언제 무엇을 바꿨는지'],
         access: ['관리자 접근기록', '위치정보시스템(관제센터)의 관리자 접근사실 기록'],
         locationlog: ['위치정보 확인자료', '위치정보의 수집 · 이용 · 제공사실 확인자료 (위치정보법)'],
+        engine: ['위치 엔진 지표', '위치수집 설계서 v1.0 1.3 성능 목표 확인'],
       };
 
       async function showPage(name) {
@@ -1429,6 +1462,7 @@
         if (name === 'audit') await loadAudit();
         if (name === 'access') await loadAccess(true);
         if (name === 'locationlog') await loadLocLog(true);
+        if (name === 'engine') await loadEngine();
         if (name === 'user' && !$('userRows').children.length) await searchUsers(0);
       }
 
@@ -2156,6 +2190,38 @@
       $('locLogKind').onchange = () => loadLocLog(true);
       onEnter($('locLogQuery'), () => loadLocLog(true));
       $('locLogMore').onclick = () => loadLocLog(false);
+
+      async function loadEngine() {
+        const q = $('engineQuery').value.trim();
+        $('engineMsg').textContent = '';
+        let data;
+        try {
+          data = await api('/engine-metrics' + (q ? '?q=' + encodeURIComponent(q) : ''));
+        } catch (error) {
+          $('engineMsg').textContent = error.message;
+          return;
+        }
+        const n = (c, k) => c[k] || 0;
+        const latency = (c) => (n(c, 'liveAcks') ? (n(c, 'liveLatencyMs') / n(c, 'liveAcks') / 1000).toFixed(1) + '초' : '-');
+        const cells = (c) => `
+          <td class="num">${n(c, 'uploads')}</td><td class="num">${n(c, 'points')}</td>
+          <td class="num">${n(c, 'ev:DEPART')} / ${n(c, 'ev:ARRIVE')}</td><td class="num">${n(c, 'ev:MOVE')}</td>
+          <td class="num">${n(c, 'ev:HEARTBEAT')}</td><td class="num">${n(c, 'ev:LIVE')}</td>
+          <td class="num">${n(c, 'livePush')} / ${latency(c)}</td>
+          <td class="num">${n(c, 'falseMotionChecks')} / ${n(c, 'motionChecks')}</td>
+          <td class="num">${Math.round(n(c, 'gpsOnSec') / 60)}분</td>`;
+        const head = '<th class="num">전송</th><th class="num">위치 점</th><th class="num">출발/도착</th><th class="num">이동</th><th class="num">생존</th><th class="num">LIVE 점</th><th class="num">LIVE 요청/응답</th><th class="num">헛걸림/이동 확인</th><th class="num">GPS 사용</th>';
+        if (data.user) {
+          $('engineHead').innerHTML = '<tr><th style="width:120px">날짜</th>' + head + '</tr>';
+          $('engineBody').innerHTML = data.days.map((d) => `<tr><td class="num">${d.day}</td>${cells(d.counts)}</tr>`).join('');
+        } else {
+          $('engineHead').innerHTML = '<tr><th style="width:200px">사용자</th>' + head + '</tr>';
+          $('engineBody').innerHTML =
+            data.rows.map((r) => `<tr><td>${who(r.user)}</td>${cells(r.counts)}</tr>`).join('') ||
+            '<tr><td colspan="10" style="color:var(--dim)">오늘은 아직 새 위치 엔진 기록이 없습니다.</td></tr>';
+        }
+      }
+      $('engineFind').onclick = () => loadEngine();
 
       // 이미 로그인돼 있으면 바로 화면으로
       start().catch(() => {

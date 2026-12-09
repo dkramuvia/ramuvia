@@ -16,7 +16,7 @@ export interface PolicyField {
   /** 화면에 같이 보여 줄 설명 */
   help: string;
   group: string;
-  type: 'seconds' | 'count' | 'megabytes' | 'percent' | 'meters' | 'days' | 'choice' | 'switch';
+  type: 'seconds' | 'count' | 'megabytes' | 'percent' | 'meters' | 'days' | 'degrees' | 'kmh' | 'choice' | 'switch';
   min?: number;
   max?: number;
   choices?: { value: string; label: string }[];
@@ -154,6 +154,28 @@ export const POLICY_FIELDS: PolicyField[] = [
     min: 0,
     max: 20,
   },
+  { key: 'engine.stationaryGeofenceRadiusM', label: '정지 지점 울타리 반경', help: '멈춘 자리 둘레에 OS 지오펜스를 칩니다. 벗어나면 출발 확인을 시작합니다.', group: '위치 엔진 (설계서 12-09)', type: 'meters', min: 100, max: 200 },
+  { key: 'engine.heartbeatIntervalSec', label: '생존 신호 주기', help: '머무는 동안 위치 없이 보내는 작은 신호. 갱신 지연 = 이 값 × 2.', group: '위치 엔진 (설계서 12-09)', type: 'seconds', min: 1800, max: 3600 },
+  { key: 'engine.motionCheckTimeoutSec', label: '출발 확인 최대 시간', help: '움직임 신호가 오면 이 시간 동안만 GPS 를 켜 진짜 출발인지 봅니다.', group: '위치 엔진 (설계서 12-09)', type: 'seconds', min: 20, max: 60 },
+  { key: 'engine.departMinDistanceM', label: '출발 판정 최소 거리', help: '두 좌표 정확도 합이 더 크면 그 값을 씁니다.', group: '위치 엔진 (설계서 12-09)', type: 'meters', min: 30, max: 60 },
+  { key: 'engine.sendDistanceWalkM', label: '전송 거리 · 걷기', help: '', group: '위치 엔진 (설계서 12-09)', type: 'meters', min: 30, max: 50 },
+  { key: 'engine.sendDistanceBikeM', label: '전송 거리 · 자전거', help: '', group: '위치 엔진 (설계서 12-09)', type: 'meters', min: 80, max: 150 },
+  { key: 'engine.sendDistanceVehicleLowM', label: '전송 거리 · 차량 60km/h 미만', help: '', group: '위치 엔진 (설계서 12-09)', type: 'meters', min: 80, max: 200 },
+  { key: 'engine.sendDistanceVehicleHighM', label: '전송 거리 · 차량 60km/h 이상', help: '', group: '위치 엔진 (설계서 12-09)', type: 'meters', min: 300, max: 500 },
+  { key: 'engine.headingChangeDeg', label: '방향 변화 전송 기준', help: '마지막 전송 뒤 20m 넘게 움직였을 때만 봅니다.', group: '위치 엔진 (설계서 12-09)', type: 'degrees', min: 25, max: 45 },
+  { key: 'engine.maxNoUpdateMovingSec', label: '이동 중 최대 무갱신 시간', help: '거리 기준에 못 미쳐도 이 시간이 지나면 보냅니다.', group: '위치 엔진 (설계서 12-09)', type: 'seconds', min: 60, max: 180 },
+  { key: 'engine.batchIntervalSec', label: '묶음 전송 주기', help: '보는 친구가 없을 때 이동 좌표를 모아 보내는 간격.', group: '위치 엔진 (설계서 12-09)', type: 'seconds', min: 60, max: 120 },
+  { key: 'engine.stopSpeedKmh', label: '정지 확인 시작 속도', help: '이 속도보다 느린 상태가 아래 시간만큼 이어지면 정지 확인 (설계서 0.5m/s).', group: '위치 엔진 (설계서 12-09)', type: 'kmh', min: 1, max: 5 },
+  { key: 'engine.stopSpeedDurationSec', label: '저속 지속 시간', help: '', group: '위치 엔진 (설계서 12-09)', type: 'seconds', min: 10, max: 120 },
+  { key: 'engine.stopConfirmWalkSec', label: '정지 확정 시간 · 걷기', help: '', group: '위치 엔진 (설계서 12-09)', type: 'seconds', min: 60, max: 120 },
+  { key: 'engine.stopConfirmVehicleSec', label: '정지 확정 시간 · 차량', help: '신호 대기에서 정지로 잡히지 않게 길게.', group: '위치 엔진 (설계서 12-09)', type: 'seconds', min: 150, max: 300 },
+  { key: 'engine.stopRadiusM', label: '정지 판정 반경', help: '', group: '위치 엔진 (설계서 12-09)', type: 'meters', min: 30, max: 80 },
+  { key: 'engine.liveIntervalSec', label: '실시간 보기 간격', help: '친구가 지도를 보는 동안의 위치 간격.', group: '위치 엔진 (설계서 12-09)', type: 'seconds', min: 3, max: 10 },
+  { key: 'engine.liveMaxDurationSec', label: '실시간 보기 1회 최대 시간', help: '', group: '위치 엔진 (설계서 12-09)', type: 'seconds', min: 180, max: 600 },
+  { key: 'engine.liveKeepaliveSec', label: '실시간 보기 연장 요청 주기', help: '', group: '위치 엔진 (설계서 12-09)', type: 'seconds', min: 30, max: 120 },
+  { key: 'engine.accuracyRejectM', label: '이동 중 버리는 정확도', help: '이보다 나쁜 좌표는 보내지 않습니다 (2분 동안 더 나은 값이 없으면 예외).', group: '위치 엔진 (설계서 12-09)', type: 'meters', min: 50, max: 150 },
+  { key: 'engine.speedOutlierKmh', label: '튀는 값 속도', help: '직전 좌표 대비 이보다 빠르면 현재 위치에 반영하지 않습니다.', group: '위치 엔진 (설계서 12-09)', type: 'kmh', min: 150, max: 1000 },
+  { key: 'engine.noContactSec', label: '연락 확인 필요 기준', help: '마지막 통신 뒤 이 시간이 지나면 연락 확인 필요.', group: '위치 엔진 (설계서 12-09)', type: 'seconds', min: 1800, max: 86400 },
 ];
 
 const FIELD_BY_KEY = new Map(POLICY_FIELDS.map((f) => [f.key, f]));

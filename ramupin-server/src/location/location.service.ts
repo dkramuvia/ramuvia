@@ -8,6 +8,9 @@ import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
 import { REDIS } from '../redis/redis.module.js';
 import type { LocationDatabase } from './location.schema.js';
 import { walkStayAnchor } from './stay-anchor.js';
+import { resolvePolicy } from '../config/policy.js';
+import { engineParams } from './engine-params.js';
+import { dropSpeedOutliers, newSeqOnly } from './ingest-rules.js';
 
 export const LOCATION_DB = Symbol('LOCATION_DB');
 export type LocationDb = Kysely<LocationDatabase>;
@@ -40,6 +43,44 @@ export interface LocationPointInput {
   /** 걷기·자전거·차량·정지 (WBS 2.3) */
   activity?: string | null;
   state?: string | null;
+  /** 위치수집 설계서 v1.0 8.4 (12-09). 옛 앱은 보내지 않습니다 */
+  seq?: number | null;
+  eventType?: string | null;
+  motionState?: string | null;
+  engineState?: string | null;
+  locationSource?: string | null;
+}
+
+/** 위치 없는 알림 (생존 신호 등, 설계서 8.4) */
+export interface LocationEventInput {
+  seq?: number | null;
+  eventType: string;
+  lastMeasuredAt?: string | null;
+  battery?: number | null;
+  charging?: boolean | null;
+  motionState?: string | null;
+  engineState?: string | null;
+  permission?: { location?: string | null; precise?: boolean | null; powerSaving?: boolean | null } | null;
+  appVersion?: string | null;
+  os?: string | null;
+}
+
+/**
+ * 마지막 통신 (설계서 11장 생존 신호). 위치가 없어도 '살아 있음' 을 압니다.
+ * 4단계(생존 신호·연락 확인 필요)가 이 값으로 '갱신 지연'·'연락 확인 필요' 를 판정합니다
+ */
+export interface LastContact {
+  /** 서버가 받은 시각 */
+  at: string;
+  eventType: string | null;
+  lastMeasuredAt: string | null;
+  battery: number | null;
+  charging: boolean | null;
+  motionState: string | null;
+  engineState: string | null;
+  permission: LocationEventInput['permission'];
+  appVersion: string | null;
+  os: string | null;
 }
 
 /** 이상징후 판정에 필요한 마지막 상태 (위치 DB 밖으로 나가는 유일한 모양) */
@@ -78,7 +119,23 @@ export interface CurrentLocation {
   moving?: boolean;
 }
 
+/**
+ * 새 위치 엔진(설계서 3.2)이 보낸 상태로 '이동 중' 을 정합니다. 정지 확인(STOP_CHECK)은 아직 이동 구간입니다.
+ * 상태가 없으면(옛 앱) 아무것도 덮지 않습니다
+ */
+function movingFromEngine(p: LocationPointInput): { moving?: boolean } {
+  if (p.engineState === 'MOVING' || p.engineState === 'STOP_CHECK') return { moving: true };
+  if (p.engineState === 'STATIONARY' || p.engineState === 'MOTION_CHECK') return { moving: false };
+  return {};
+}
+
 const currentKey = (userId: string) => `loc:current:${userId}`;
+const contactKey = (userId: string) => `loc:contact:${userId}`;
+/** 받은 seq 목록 (설계서 12.2 규칙 1). 앱이 점을 들고 있는 7일보다 조금 길게 */
+const seqKey = (sessionId: string) => `loc:seq:${sessionId}`;
+const SEQ_TTL_SEC = 8 * 24 * 60 * 60;
+/** 튀는 값 기준(정책 engine.speedOutlierKmh)을 사람마다 잠깐 기억합니다 — 위치가 올 때마다 DB 를 읽지 않게 */
+const PARAMS_CACHE_MS = 5 * 60_000;
 
 /**
  * 위치 데이터의 유일한 출입구.
@@ -88,6 +145,8 @@ const currentKey = (userId: string) => `loc:current:${userId}`;
 @Injectable()
 export class LocationService {
   private readonly logger = new Logger(LocationService.name);
+
+  private readonly paramsCache = new Map<string, { at: number; speedOutlierKmh: number }>();
 
   constructor(
     @Inject(LOCATION_DB) private readonly db: LocationDb,
@@ -147,7 +206,14 @@ export class LocationService {
    */
   async updateCurrent(userId: string, points: LocationPointInput[]): Promise<void> {
     if (points.length === 0) return;
-    const latest = [...points].sort((a, b) => a.measuredAt.localeCompare(b.measuredAt))[points.length - 1];
+    const sorted = [...points].sort((a, b) => a.measuredAt.localeCompare(b.measuredAt));
+    const prevRaw = await this.redis.get(currentKey(userId));
+    const prev = prevRaw ? (JSON.parse(prevRaw) as CurrentLocation) : null;
+    // 규칙 4 (설계서 12.2): 직전 좌표에서 너무 빨리 간 점은 현재 위치 후보에서 뺍니다. 이력에는 남습니다 (큐)
+    const candidates = dropSpeedOutliers(prev, sorted, await this.speedOutlierKmh(userId));
+    if (candidates.length < sorted.length) this.logger.warn(`튀는 좌표 ${sorted.length - candidates.length}건 — 현재 위치에 반영 안 함 user=${userId}`);
+    const latest = candidates[candidates.length - 1];
+    if (!latest) return;
     const current: CurrentLocation = {
       latitude: latest.latitude,
       longitude: latest.longitude,
@@ -156,17 +222,77 @@ export class LocationService {
       battery: latest.battery ?? null,
       measuredAt: latest.measuredAt,
       ...(latest.state === 'moving' || latest.state === 'still' ? { moving: latest.state === 'moving' } : {}),
+      ...movingFromEngine(latest),
     };
-    // 늦게 도착한 옛날 점이 최신 위치를 덮어쓰지 않게 비교
+    // 규칙 3: 늦게 도착한 옛날 점이 최신 위치를 덮어쓰지 않게 비교
     // 시각으로 비교합니다. 예전에 저장된 값에는 +09:00 모양이 남아 있을 수 있어 글자로 비교하면 틀립니다
-    const prev = await this.redis.get(currentKey(userId));
-    if (!prev || Date.parse((JSON.parse(prev) as CurrentLocation).measuredAt) <= Date.parse(current.measuredAt)) {
+    if (!prev || Date.parse(prev.measuredAt) <= Date.parse(current.measuredAt)) {
       await this.redis.set(currentKey(userId), JSON.stringify(current));
     }
 
     // 지금 이 사람 지도를 보고 있는 친구에게만 즉시 전달.
     // 아무도 안 보면 Redis 갱신까지만 하고 끝냅니다 — 쓸데없는 네트워크를 만들지 않습니다
     if (await this.gateway.hasWatchers(userId)) await this.gateway.emitLocation(userId);
+  }
+
+  /** 규칙 1: 이 세션(기기)에서 아직 받지 않은 seq 만 남깁니다 (seq 없는 것은 그대로) */
+  async unseenSeq<T extends { seq?: number | null }>(sessionId: string, items: T[]): Promise<T[]> {
+    const seqs = items.map((i) => i.seq).filter((n): n is number => n != null);
+    if (seqs.length === 0) return items;
+    const flags = (await this.redis.smismember(seqKey(sessionId), ...seqs.map(String))) as number[];
+    const seen = new Set(seqs.filter((_, i) => flags[i] === 1));
+    return newSeqOnly(items, (n) => seen.has(n));
+  }
+
+  /** 처리가 끝난 seq 를 적어 둡니다 (설계서 12.2 규칙 1) */
+  async markSeq(sessionId: string, items: { seq?: number | null }[]): Promise<void> {
+    const seqs = items.map((i) => i.seq).filter((n): n is number => n != null);
+    if (seqs.length === 0) return;
+    await this.redis.multi().sadd(seqKey(sessionId), ...seqs.map(String)).expire(seqKey(sessionId), SEQ_TTL_SEC).exec();
+  }
+
+  /**
+   * 마지막 통신을 적습니다 (설계서 11장, 12.3: 생존 신호는 이력에 저장하지 않고 '마지막 통신 시각' 만).
+   * 위치 점도 통신이므로 같이 갱신합니다
+   */
+  async recordContact(userId: string, points: LocationPointInput[], events: LocationEventInput[]): Promise<void> {
+    if (points.length === 0 && events.length === 0) return;
+    const latestPoint = points.reduce<LocationPointInput | null>((a, p) => (!a || p.measuredAt > a.measuredAt ? p : a), null);
+    const lastEvent = events[events.length - 1] ?? null;
+    const prevRaw = await this.redis.get(contactKey(userId));
+    const prev = prevRaw ? (JSON.parse(prevRaw) as LastContact) : null;
+    const lastMeasuredAt = [prev?.lastMeasuredAt, latestPoint?.measuredAt, lastEvent?.lastMeasuredAt]
+      .filter((v): v is string => !!v)
+      .sort()
+      .pop() ?? null;
+    const contact: LastContact = {
+      at: new Date().toISOString(),
+      eventType: lastEvent?.eventType ?? latestPoint?.eventType ?? null,
+      lastMeasuredAt,
+      battery: lastEvent?.battery ?? latestPoint?.battery ?? prev?.battery ?? null,
+      charging: lastEvent?.charging ?? latestPoint?.charging ?? prev?.charging ?? null,
+      motionState: lastEvent?.motionState ?? latestPoint?.motionState ?? prev?.motionState ?? null,
+      engineState: lastEvent?.engineState ?? latestPoint?.engineState ?? prev?.engineState ?? null,
+      permission: lastEvent?.permission ?? prev?.permission ?? null,
+      appVersion: lastEvent?.appVersion ?? prev?.appVersion ?? null,
+      os: lastEvent?.os ?? prev?.os ?? null,
+    };
+    await this.redis.set(contactKey(userId), JSON.stringify(contact), 'EX', 30 * 24 * 60 * 60);
+  }
+
+  /** 마지막 통신 (없으면 null). 4단계 생존 신호 판정에서 씁니다 */
+  async lastContact(userId: string): Promise<LastContact | null> {
+    const raw = await this.redis.get(contactKey(userId));
+    return raw ? (JSON.parse(raw) as LastContact) : null;
+  }
+
+  private async speedOutlierKmh(userId: string): Promise<number> {
+    const hit = this.paramsCache.get(userId);
+    if (hit && Date.now() - hit.at < PARAMS_CACHE_MS) return hit.speedOutlierKmh;
+    const speedOutlierKmh = engineParams(await resolvePolicy(this.mainDb, userId)).speedOutlierKmh;
+    this.paramsCache.set(userId, { at: Date.now(), speedOutlierKmh });
+    if (this.paramsCache.size > 10_000) this.paramsCache.clear();
+    return speedOutlierKmh;
   }
 
   /**

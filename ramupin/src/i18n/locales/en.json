@@ -66,7 +66,19 @@
     "hospitalSource": "Hospital info from Health Insurance Review & Assessment Service",
     "holdAddZoneTitle": "Register this place as a Safe Zone?",
     "holdAddZoneConfirm": "Add Safe Zone",
-    "locationOutdated": "Location outdated · {{ago}}"
+    "locationOutdated": "Location outdated · {{ago}}",
+    "statusVehicle": "In a vehicle",
+    "statusRunning": "Running",
+    "statusCycling": "Cycling",
+    "statusStale": "Checked {{ago}}",
+    "statusNoContact": "Needs a check-in",
+    "statusNoContactBattery": "Needs a check-in · battery was {{battery}}%",
+    "statusLowBattery": "Low battery · may go offline soon",
+    "statusSharingOff": "Location sharing off",
+    "statusLowAccuracy": "Low accuracy",
+    "statusLive": "Live",
+    "statusRecent": "Last known",
+    "statusAgo": "{{text}} · {{ago}}"
   },
   "streetView": {
     "openInNaver": "View in Naver Map",
@@ -1283,7 +1295,9 @@
     "emergency": "Emergency Call · SOS Message",
     "languageRegion": "Language · Region",
     "privacyCenter": "Privacy Center",
-    "soloMode": "Solo Safety Mode"
+    "soloMode": "Solo Safety Mode",
+    "locationCheck": "Location Check",
+    "locationLog": "Location Engine Log"
   },
   "locationSettings": {
     "background": "Share location even when app is closed",
@@ -1617,5 +1631,83 @@
   "locationService": {
     "title": "RamuPin is checking your location",
     "body": "Used to share your location with your guardians. You can turn this off in Settings."
+  },
+  "locationCheck": {
+    "open": "Location Check",
+    "unavailable": "Location check isn't available on this device.",
+    "openFailed": "Couldn't open settings",
+    "engineTitle": "Location collection now",
+    "state": "Status",
+    "motion": "Moving by",
+    "since": "Staying since",
+    "queued": "Waiting to send",
+    "lastUpload": "Last sent",
+    "lastError": "Last error",
+    "tokenRejected": "Your sign-in expired, so your location isn't being sent. Please open the app once.",
+    "checksTitle": "Checks",
+    "problems": "{{count}} to fix",
+    "allGood": "All good",
+    "fix": "Fix",
+    "recheck": "Check again",
+    "openLog": "View location engine log",
+    "states": {
+      "OFF": "Off",
+      "PAUSED": "Paused (hide mode)",
+      "STATIONARY": "Staying",
+      "MOTION_CHECK": "Checking movement",
+      "MOVING": "Moving",
+      "STOP_CHECK": "Checking stop",
+      "LIVE": "Live"
+    },
+    "motions": {
+      "UNKNOWN": "Unknown",
+      "STATIONARY": "Still",
+      "WALKING": "Walking",
+      "RUNNING": "Running",
+      "CYCLING": "Cycling",
+      "VEHICLE": "Vehicle"
+    },
+    "items": {
+      "locationAlways": "Location permission 'Allow all the time'",
+      "precise": "Use precise location",
+      "locationServices": "Phone location on",
+      "googleAccuracy": "Google Location Accuracy",
+      "wifi": "Wi-Fi or Wi-Fi scanning",
+      "bluetooth": "Bluetooth or Bluetooth scanning",
+      "activity": "Physical activity permission",
+      "battery": "Battery optimization off",
+      "backgroundRestricted": "Background use allowed",
+      "powerSaving": "Power saving off",
+      "notifications": "Notifications allowed"
+    },
+    "hints": {
+      "locationAlways": "To share your location when the app is closed, choose 'Allow all the time'.",
+      "precise": "Without precise location, friends only see an approximate location.",
+      "locationServices": "Phone location (GPS) is off, so your location can't be found.",
+      "googleAccuracy": "Turn it on for faster, more accurate location indoors and in cities.",
+      "wifi": "Keep Wi-Fi or Wi-Fi scanning on for more accurate indoor location.",
+      "bluetooth": "Bluetooth scanning makes indoor location a little more accurate.",
+      "activity": "Needed to notice walking or driving and send your location right away.",
+      "battery": "With battery optimization on, your phone puts Ramupin to sleep and locations arrive late. Set it to 'Unrestricted'.",
+      "backgroundRestricted": "Background use is restricted, so your location stops when the app is closed.",
+      "powerSaving": "Location checks may be delayed in power saving mode.",
+      "notifications": "With notifications off, live location may not start when a friend opens the map."
+    },
+    "makers": {
+      "samsung": "Samsung: Settings > Battery > Background usage limits — add Ramupin to 'Never sleeping apps'.",
+      "xiaomi": "Xiaomi: Settings > Apps > Ramupin — set Battery saver to 'No restrictions' and turn on Autostart.",
+      "huawei": "Huawei: Settings > Battery > App launch — set Ramupin to 'Manage manually' and turn everything on.",
+      "oppo": "OPPO: Settings > Battery — allow Ramupin to run in the background.",
+      "vivo": "vivo: Settings > Battery — allow high background power use for Ramupin.",
+      "oneplus": "OnePlus: Settings > Battery > Battery optimization — set Ramupin to 'Don't optimize'."
+    }
+  },
+  "locationLog": {
+    "refresh": "Refresh",
+    "sendNow": "Send now",
+    "flushed": "Send requested",
+    "share": "Share",
+    "clear": "Clear",
+    "empty": "No entries."
   }
 }

@@ -11,6 +11,7 @@ import { unregisterPush } from '@/features/notifications/push';
 import { useDeviceRestoreStore } from './deviceRestore';
 import { getInstallationId } from './device';
 import { secureStorage } from './secureStorage';
+import { stopEngine } from '@/features/location/engine';
 
 /**
  * 로그인 세션 (기기 1대 로그인 규칙).
@@ -98,6 +99,12 @@ export function refreshAccessToken(): Promise<string | null> {
  */
 export async function endSession(reason: SessionEndReason | 'logout') {
   await secureStorage.remove('refreshToken').catch(() => undefined);
+  // 위치 엔진도 멈추고 토큰을 지웁니다. '공유 꺼짐' 은 알리지 않습니다 — 다시 로그인하면 이어서 켭니다
+  try {
+    stopEngine(false);
+  } catch (error) {
+    console.warn('[session] 위치 엔진 멈춤 실패', String(error));
+  }
   try {
     // 다른 계정으로 로그인했을 때 이전 계정 위치가 올라가지 않도록
     await getDb().runAsync('DELETE FROM location_outbox');

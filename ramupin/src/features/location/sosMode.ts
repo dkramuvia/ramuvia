@@ -1,5 +1,7 @@
 import Storage from 'expo-sqlite/kv-store';
 
+import { engineLive } from './engine';
+
 /**
  * SOS 진행 중 표시 (GPS 보고서 2-1 1번).
  *
@@ -23,6 +25,8 @@ let cached: { on: boolean; at: number } | null = null;
 
 export async function setSosMode(on: boolean): Promise<void> {
   cached = { on, at: Date.now() };
+  // 네이티브 엔진: SOS 동안 2초 간격 실시간 (최대 30분, 끝나면 앱이 끔)
+  engineLive(on, 'sos');
   try {
     await Storage.setItem(KEY, JSON.stringify(cached));
   } catch (error) {

@@ -108,13 +108,27 @@ export interface Friend {
   myShareLevel: LocationShareLevel;
   /** 이 친구가 나에게 공유하는 수준 (서버 연결 시). 안심존 알림 대상 고르기에 씁니다 */
   theirShareLevel?: LocationShareLevel;
-  location?: LatLng & { address?: string; updatedAt: string };
+  location?: LatLng & { address?: string; updatedAt: string; /** 오차(m), 정확으로 공유할 때만 */ accuracy?: number };
   speedKmh?: number;
   /** 언제부터 한자리에 있는지 (ISO). 지도 마커의 "같은 자리에서 N분" */
   stayedSince?: string;
   /** 친구 폰이 마지막에 '이동 중' 이라고 판단했는지 (11-27). 예전 서버는 안 줍니다 */
   moving?: boolean;
   isOnline?: boolean;
+  /**
+   * 위치수집 설계서 v1.0 11장 (12-09): 마지막 연락(위치 또는 생존 신호)과 상태.
+   * 새 위치 엔진은 머무는 동안 위치를 보내지 않으므로, 위치 시각이 아니라 이것으로 '오래됨' 을 판단합니다
+   */
+  lastContactAt?: string;
+  contactState?: 'ok' | 'stale' | 'no_contact' | 'low_battery' | 'sharing_off';
+  /** 친구 폰 권한이 '항상 허용' 아님·정확한 위치 꺼짐 → 정확도 낮음 */
+  lowAccuracy?: boolean;
+  /** 이동 수단 (WALKING · RUNNING · CYCLING · VEHICLE) */
+  motionState?: string;
+  /** 진행 방향(도). 예측 이동에 씁니다 (설계서 13장) */
+  heading?: number;
+  /** 지금 실시간(LIVE)으로 보내는 중 */
+  live?: boolean;
 }
 
 /** 친구별 상세 공유 설정 (기획: 설정 2 - 친구별 상세 공유) */

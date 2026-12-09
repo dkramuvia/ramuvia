@@ -8,6 +8,7 @@ import { endSession, refreshAccessToken } from '@/features/auth/session';
 import { chatKeys } from '@/features/chat/queries';
 import { messageStore } from '@/db/messages';
 import { setWatchMode } from '@/features/location/watchMode';
+import { engineLive } from '@/features/location/engine';
 import { friendKeys } from '@/features/friends/queries';
 import { groupKeys } from '@/features/groups/queries';
 import { useAlertStore } from '@/features/alerts/alertStore';
@@ -79,6 +80,9 @@ function connect(token: string) {
   // 누가 내 지도를 보기 시작/그만두면 서버가 알려 줍니다 (GPS 보고서 2-1 6번)
   socket.on('watch-mode', ({ on }: { on: boolean }) => {
     void setWatchMode(on);
+    // 네이티브 엔진: 앱이 켜져 있으면 푸시보다 소켓이 먼저 닿습니다 → 바로 LIVE (설계서 10장).
+    // 끝내는 것은 엔진이 위치 응답(watched)으로 판단하므로 여기서는 켜기만 합니다
+    if (on) engineLive(true);
   });
 
   // 내가 보고 있는 친구의 위치가 갱신될 때마다 바로 받습니다.

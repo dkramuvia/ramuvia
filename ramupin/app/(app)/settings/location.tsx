@@ -1,7 +1,7 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Linking, StyleSheet, View } from 'react-native';
+import { AppState, Linking, View } from 'react-native';
 
 import { AppText, Button, Popup, Screen, ToggleRow } from '@/components/ui';
 import {
@@ -9,6 +9,7 @@ import {
   startBackgroundTracking,
   stopBackgroundTracking,
 } from '@/features/location/backgroundTask';
+import { engine, usesEngine, useEngineStatus } from '@/features/location/engine';
 import { outboxStats, flushLocationOutbox, type OutboxStats } from '@/features/location/uploader';
 import { makeStyles, radius, useColors } from '@/theme';
 import { showToast } from '@/utils/toast';
@@ -26,6 +27,9 @@ export default function LocationSettingsScreen() {
   const [on, setOn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [stats, setStats] = useState<OutboxStats | null>(null);
+  // 새 위치 엔진(안드로이드)이면 보낼 위치는 엔진 대기열에 있습니다 (설계서 v1.0, 12-09)
+  const engineStatus = useEngineStatus();
+  const engineOn = usesEngine();
 
   const refresh = useCallback(async () => {
     setOn(await isBackgroundTrackingOn());
@@ -107,9 +111,24 @@ export default function LocationSettingsScreen() {
       <View style={styles.card}>
         <AppText variant="title4">{t('locationSettings.status')}</AppText>
         {/* 대표 리포트 48: 수집 주기는 서버 설정값이라 사용자에게 보이지 않게 뺐습니다 */}
-        <Row label={t('locationSettings.queued')} value={stats ? t('locationSettings.queuedCount', { count: stats.count }) : '-'} />
-        <Row label={t('locationSettings.oldest')} value={stats?.oldest ? timeText(stats.oldest) : '-'} />
-        <Row label={t('locationSettings.newest')} value={stats?.newest ? timeText(stats.newest) : '-'} />
+        {engineOn ? (
+          <>
+            <Row
+              label={t('locationSettings.queued')}
+              value={engineStatus ? t('locationSettings.queuedCount', { count: engineStatus.queued }) : '-'}
+            />
+            <Row
+              label={t('locationCheck.lastUpload')}
+              value={engineStatus?.lastUploadAt ? timeText(new Date(engineStatus.lastUploadAt).toISOString()) : '-'}
+            />
+          </>
+        ) : (
+          <>
+            <Row label={t('locationSettings.queued')} value={stats ? t('locationSettings.queuedCount', { count: stats.count }) : '-'} />
+            <Row label={t('locationSettings.oldest')} value={stats?.oldest ? timeText(stats.oldest) : '-'} />
+            <Row label={t('locationSettings.newest')} value={stats?.newest ? timeText(stats.newest) : '-'} />
+          </>
+        )}
         <AppText variant="label2" color={colors.textMuted}>
           {t('locationSettings.statusDesc')}
         </AppText>
@@ -118,6 +137,11 @@ export default function LocationSettingsScreen() {
           variant="soft"
           onPress={async () => {
             // 대기열이 비었으면 "전송했습니다" 가 아니라 보낼 것이 없다고 (12-04 A32 리포트 O-01)
+            if (engineOn) {
+              engine?.engineFlush();
+              showToast(t('locationSettings.sent'));
+              return;
+            }
             const before = await outboxStats();
             if (before.count === 0) {
               setStats(before);
@@ -130,6 +154,10 @@ export default function LocationSettingsScreen() {
           }}
         />
       </View>
+
+      {engineOn ? (
+        <Button label={t('locationCheck.open')} variant="primary" onPress={() => router.push('/settings/location-check')} />
+      ) : null}
     </Screen>
   );
 }

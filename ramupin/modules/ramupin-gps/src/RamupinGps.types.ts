@@ -26,3 +26,57 @@ export interface ActivityStatus {
   /** 감지 시각 (epoch ms) */
   detectedAt: number;
 }
+
+/** 위치 엔진 상태 (위치수집 설계서 v1.0 3.2) */
+export type EngineStateName = 'OFF' | 'STATIONARY' | 'MOTION_CHECK' | 'MOVING' | 'STOP_CHECK';
+export type EngineMotion = 'STATIONARY' | 'WALKING' | 'RUNNING' | 'CYCLING' | 'VEHICLE' | 'UNKNOWN';
+
+export interface EngineFix {
+  lat: number;
+  lng: number;
+  acc: number;
+  /** 측정 시각 epoch ms */
+  t: number;
+  spd: number | null;
+  brg: number | null;
+}
+
+export interface EngineStatus {
+  enabled: boolean;
+  paused: boolean;
+  running: boolean;
+  state: EngineStateName;
+  motion: EngineMotion;
+  live: boolean;
+  liveReason: string | null;
+  /** 지금 자리에 머물기 시작한 시각 epoch ms */
+  stationarySince: number | null;
+  anchor: EngineFix | null;
+  lastFix: EngineFix | null;
+  /** 아직 서버로 못 보낸 개수 */
+  queued: number;
+  lastUploadAt: number;
+  lastUploadError: string | null;
+  tokenRejected: boolean;
+  hasToken: boolean;
+}
+
+/** 위치 상태 점검 (설계서 15장) */
+export interface EngineChecks {
+  locationAlways: boolean;
+  locationWhileUsing: boolean;
+  precise: boolean;
+  locationServices: boolean;
+  googleAccuracy: boolean;
+  wifi: boolean;
+  wifiScanAlways: boolean;
+  bluetooth: boolean | null;
+  activity: boolean;
+  batteryOptimizationIgnored: boolean;
+  backgroundRestricted: boolean;
+  powerSaving: boolean;
+  notifications: boolean;
+  manufacturer: string;
+}
+
+export type EngineSettingsKind = 'app' | 'location' | 'wifi' | 'bluetooth' | 'battery' | 'powerSaving' | 'notifications';

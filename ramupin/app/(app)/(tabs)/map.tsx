@@ -44,6 +44,7 @@ import type { MapArea } from '@/features/map/types';
 import type { Friend, LatLng } from '@/types/models';
 import { showToast } from '@/utils/toast';
 import { useWatchFriends } from '@/features/location/useWatchFriends';
+import { useGlide } from '@/features/map/useGlide';
 import { useGeofences, useHideMode, useSaveHideMode } from '@/features/settings/queries';
 import { describePlace } from '@/features/location/address';
 import { useLongHold } from '@/features/map/useLongHold';
@@ -87,6 +88,13 @@ const SHEET_GAP = 40;
 const INITIAL_DELTA = 0.012;
 /** 묶음을 눌렀을 때 사람들이 이보다 떨어져 있으면 확대해서 펼치고, 더 가까우면 목록으로 고르게 합니다 */
 const SPREAD_TO_ZOOM_M = 15;
+
+/** 친구를 고르고 이 시간 안에 실시간이 시작되지 않으면 '최근 위치' (위치수집 설계서 13장) */
+const LIVE_FALLBACK_MS = 10_000;
+/** 고르지 않은 친구는 오차가 이보다 클 때만 정확도 원을 그립니다 */
+const FRIEND_CIRCLE_MIN_M = 100;
+/** 친구 정확도 원 크기 범위 (m). 너무 작으면 안 보이고 너무 크면 화면을 덮습니다 */
+const FRIEND_CIRCLE_CLAMP = [20, 2000] as const;
 
 const signalColors = (colors: Palette): Record<GpsSignal, { fill: string; stroke: string; icon: string }> => ({
   good: { fill: 'rgba(0,149,255,0.12)', stroke: 'rgba(0,149,255,0.5)', icon: colors.battery },
@@ -214,8 +222,13 @@ export default function MapScreen() {
   // 지역명 아래 현재 날씨 (피그마 2026-09-28). 못 가져오면 그리지 않습니다
   const { data: weather } = useWeather(location);
   const { data: friends = [] } = useFriends();
-  // 지도를 보고 있는 동안만 친구들 폰이 촘촘하게 위치를 보냅니다 (GPS 보고서 2-1 6번)
-  useWatchFriends(useMemo(() => friends.map((f) => f.id), [friends]));
+  /**
+   * 지도에서 고른(활성화한) 친구 폰만 실시간(LIVE)으로 보냅니다 (위치수집 설계서 v1.0 9·13장, 12-09).
+   * 예전에는 지도를 열면 친구 모두에게 촘촘한 수집을 켰지만, 설계서는 '보는 사람' 한 명만 실시간으로 하고
+   * 나머지는 이동 중 전송·생존 신호로 갱신합니다 (친구 목록은 위치가 오면 바로, 아니면 30초마다 새로 받음)
+   */
+  const watchedIds = useMemo(() => (focused && activeId !== 'me' && friends.some((f) => f.id === activeId) ? [activeId] : []), [focused, activeId, friends]);
+  useWatchFriends(watchedIds);
   const { data: requests } = useFriendRequests();
   const hasNewRequests = (requests?.received.length ?? 0) > 0;
   // 숨기기 모드가 켜져 있으면 지도 위에 띠로 알립니다 (대표 리포트 90)
@@ -291,6 +304,28 @@ export default function MapScreen() {
   const streetView = useMapProvider(location ?? FALLBACK_CENTER) === 'naver';
   // 로드뷰는 활성화된 사람 자리에서 엽니다. 친구를 눌러 두었으면 그 친구 위치 (대표 리포트 5)
   const activeFriend = activeId === 'me' ? undefined : friends.find((f) => f.id === activeId);
+
+  /**
+   * 친구를 고른 뒤 10초 안에 실시간(LIVE)이 시작되지 않으면 '최근 위치 · ' 로 알립니다 (설계서 13장).
+   * 폰이 꺼졌거나 푸시가 막혔을 때, 실시간인 줄 알고 오래된 자리를 보지 않게 합니다
+   */
+  const [liveWaitOver, setLiveWaitOver] = useState(false);
+  useEffect(() => {
+    setLiveWaitOver(false);
+    if (activeId === 'me' || !focused) return;
+    const timer = setTimeout(() => setLiveWaitOver(true), LIVE_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [activeId, focused]);
+  const activeRecentOnly = !!activeFriend && liveWaitOver && !activeFriend.live;
+
+  // 고른 친구 핀은 새 위치로 1초 동안 미끄러지고, 실시간 중이면 다음 위치까지 진행 방향으로 앞서 그립니다 (설계서 13장)
+  const activeGlide = useGlide(activeFriend?.location, {
+    enabled: focused,
+    predict: !!activeFriend?.live,
+    speedMps: activeFriend?.speedKmh != null ? activeFriend.speedKmh / 3.6 : null,
+    heading: activeFriend?.heading,
+    resetKey: activeFriend?.id,
+  });
 
   /**
    * 친구를 지도에서 보여 줍니다 (10-30 대표님 확정: 친구를 누르면 지도에 그 친구 위치,
@@ -430,7 +465,19 @@ export default function MapScreen() {
         avatarUrl: f.avatarUrl,
         // 친구 배지는 이동 속도·머문 시간만 (피그마: 검은 배지).
         // 30분 넘게 지난 위치는 주황 '위치 오래됨 · N시간 전' (12-04 이동수신 보고서 문제 6)
-        status: statusText({ speedKmh: f.speedKmh, stayedSince: f.stayedSince, moving: f.moving, updatedAt: f.location?.updatedAt }),
+        // 새 엔진이면 서버가 정한 연락 상태(contactState)·이동 수단(motionState)으로 (설계서 11장)
+        status: statusText({
+          speedKmh: f.speedKmh,
+          stayedSince: f.stayedSince,
+          moving: f.moving,
+          updatedAt: f.location?.updatedAt,
+          contactState: f.contactState,
+          lastContactAt: f.lastContactAt,
+          motionState: f.motionState,
+          battery: f.batteryLevel,
+          live: f.id === activeId && !!f.live,
+          recentOnly: f.id === activeId && activeRecentOnly,
+        }),
         onOpen: () => router.push(`/journey/${f.id}`),
       });
 
@@ -465,7 +512,7 @@ export default function MapScreen() {
       });
     }
     const active = friends.find((f) => f.id === activeId);
-    if (active?.location) 친구(active, active.location);
+    if (active?.location) 친구(active, activeGlide ?? active.location);
     if (location && me) {
       사람({
         id: 'me',
@@ -488,7 +535,7 @@ export default function MapScreen() {
       }
     }
     return items;
-  }, [friends, location, me, myStatus, myBattery, activeId, mapIsDark, appIsDark, visibleDelta, t, cancelHold]);
+  }, [friends, location, me, myStatus, myBattery, activeId, activeGlide, activeRecentOnly, mapIsDark, appIsDark, visibleDelta, t, cancelHold]);
 
   /**
    * 병원 (11-02 대표님: 전국 모든 병원을 이름과 함께). 확대하면 병원마다 이름 핀,
@@ -533,10 +580,33 @@ export default function MapScreen() {
 
   // GPS 감도 원 (WBS 2.6): 오차 반경이 클수록 원이 커짐
   const circles = useMemo<MapCircleItem[]>(() => {
-    if (!location?.accuracy) return [];
-    const c = signalColors(colors)[signal];
-    return [{ id: 'accuracy', center: location, radiusM: location.accuracy, fillColor: c.fill, strokeColor: c.stroke }];
-  }, [location, signal]);
+    const items: MapCircleItem[] = [];
+    if (location?.accuracy) {
+      const c = signalColors(colors)[signal];
+      items.push({ id: 'accuracy', center: location, radiusM: location.accuracy, fillColor: c.fill, strokeColor: c.stroke });
+    }
+    /**
+     * 친구 정확도 원 (설계서 13장). 친구마다 다 그리면 지도가 원으로 덮여서
+     * 고른 친구와, 오차가 100m 를 넘는 친구(위치가 대략적인 경우)에게만 그립니다
+     */
+    for (const f of friends) {
+      const acc = f.location?.accuracy;
+      if (!f.location || acc == null || acc <= 0) continue;
+      const active = f.id === activeId;
+      if (!active && acc <= FRIEND_CIRCLE_MIN_M) continue;
+      const c = signalColors(colors)[gpsSignal(acc)];
+      const center = active && activeGlide ? activeGlide : f.location;
+      items.push({
+        id: `accuracy:${f.id}`,
+        center: { latitude: center.latitude, longitude: center.longitude },
+        radiusM: Math.min(Math.max(acc, FRIEND_CIRCLE_CLAMP[0]), FRIEND_CIRCLE_CLAMP[1]),
+        fillColor: c.fill,
+        strokeColor: c.stroke,
+      });
+    }
+    return items;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location, signal, friends, activeId, activeGlide]);
 
   return (
     <View

@@ -2,6 +2,8 @@ import * as Notifications from 'expo-notifications';
 import * as Speech from 'expo-speech';
 import * as TaskManager from 'expo-task-manager';
 
+import { handleEnginePush } from '@/features/location/engine';
+
 /**
  * 알림 없이 데이터만 온 푸시 (서버 PushMessage.androidDataOnly, 안드로이드만).
  *
@@ -71,6 +73,8 @@ function readPayload(payload: Notifications.NotificationTaskPayload): DataOnlyPu
 
 TaskManager.defineTask<Notifications.NotificationTaskPayload>(TASK, async ({ data }) => {
   const push = data ? readPayload(data) : null;
+  // 위치 엔진 LIVE 요청 (위치수집 설계서 10장): 알림 없이 엔진만 깨웁니다
+  if (push && handleEnginePush(push)) return Notifications.BackgroundNotificationTaskResult.NewData;
   if (!push || !isDataOnlyPush(push)) return Notifications.BackgroundNotificationTaskResult.NoData;
   try {
     await handleDataOnlyPush(push);

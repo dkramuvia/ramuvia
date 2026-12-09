@@ -90,6 +90,12 @@ export const friendsApi = {
       moving: f.moving ?? undefined,
       isOnline: f.isOnline ?? undefined,
       theirShareLevel: f.theirShareLevel ?? undefined,
+      lastContactAt: f.lastContactAt ?? undefined,
+      contactState: f.contactState ?? undefined,
+      lowAccuracy: f.lowAccuracy ?? undefined,
+      motionState: f.motionState ?? undefined,
+      heading: f.heading ?? undefined,
+      live: f.live ?? undefined,
     }));
   },
 

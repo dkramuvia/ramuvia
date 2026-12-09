@@ -1,6 +1,7 @@
 import Storage from 'expo-sqlite/kv-store';
 
 import type { HideModeSetting } from '@/types/models';
+import { enginePaused } from './engine';
 
 /**
  * 숨김 모드 "서버에도 안 보내기" 인지 (WBS 12.7).
@@ -15,6 +16,8 @@ export function rememberHideMode(setting: HideModeSetting) {
   try {
     const offServer = setting.hideAll && setting.scope === 'off_server';
     Storage.setItemSync(KEY, offServer ? JSON.stringify({ until: setting.until }) : '');
+    // 네이티브 엔진도 멈춥니다 (공유 꺼짐 알림 없이). 기간이 지나면 앱이 켜질 때 다시 풀립니다
+    enginePaused(offServer && isHideModeActive(setting));
   } catch {
     // 기기 저장이 안 되면 서버가 대신 막습니다 (refusesLocation)
   }

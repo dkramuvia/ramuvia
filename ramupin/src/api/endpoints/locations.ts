@@ -26,7 +26,21 @@ export interface LocationPointPayload {
   state?: 'sos' | 'geofence' | 'low_battery' | 'moving' | 'still' | null;
 }
 
+/** 위치 엔진 전용 토큰 (서버 POST /locations/engine-token, 위치수집 설계서 v1.0) */
+export interface EngineTokenResponse {
+  token: string;
+  expiresAt: string;
+  params: Record<string, number>;
+  serverTime: string;
+}
+
 export const locationsApi = {
+  /** 네이티브 위치 엔진이 앱 화면 없이 위치를 올릴 때 쓰는 토큰 (위치 올리기만 됨) */
+  async engineToken(): Promise<EngineTokenResponse> {
+    const { data } = await apiClient.post<EngineTokenResponse>('/locations/engine-token');
+    return data;
+  },
+
   /** 한 번에 최대 500개 */
   async upload(points: LocationPointPayload[]): Promise<{ received: number; saved: number }> {
     const { data } = await apiClient.post<{ received: number; saved: number }>('/locations', { points });

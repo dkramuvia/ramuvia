@@ -1,8 +1,8 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
-import type { ActivityStatus, EnabledProviders, SatelliteStatus } from './RamupinGps.types';
+import type { ActivityStatus, EnabledProviders, EngineChecks, EngineSettingsKind, EngineStatus, SatelliteStatus } from './RamupinGps.types';
 
-declare class RamupinGpsModule extends NativeModule {
+declare class RamupinGpsModule extends NativeModule<{ onEngineStatus: (status: EngineStatus) => void }> {
   /** 위성 상태 구독 시작. 위치 권한이 없으면 false */
   startSatelliteUpdates(): boolean;
   stopSatelliteUpdates(): void;
@@ -18,6 +18,29 @@ declare class RamupinGpsModule extends NativeModule {
   getActivity(): ActivityStatus | null;
   /** 백그라운드 실행 제한·배터리 최적화 상태 */
   getBackgroundState(): { restricted: boolean; optimized: boolean };
+
+  // 위치 엔진 (위치수집 설계서 v1.0, 12-09). 옛 빌드에는 없습니다
+  engineAvailable?(): boolean;
+  engineConfigure(config: {
+    apiBase?: string;
+    token?: string;
+    params?: Record<string, number>;
+    appVersion?: string;
+    notificationTitle?: string;
+    notificationBody?: string;
+  }): boolean;
+  engineStart(): boolean;
+  engineStop(sendOff: boolean): boolean;
+  engineSetPaused(paused: boolean): boolean;
+  engineStartLive(durationSec: number, intervalSec: number, reason: string): boolean;
+  engineStopLive(reason: string): boolean;
+  engineFlush(): boolean;
+  engineStatus(): EngineStatus;
+  engineLog(): string[];
+  engineClearLog(): void;
+  engineChecks(): Promise<EngineChecks>;
+  engineResolveAccuracy(): Promise<boolean>;
+  engineOpenSettings(kind: EngineSettingsKind): boolean;
 }
 
 export default requireNativeModule<RamupinGpsModule>('RamupinGps');

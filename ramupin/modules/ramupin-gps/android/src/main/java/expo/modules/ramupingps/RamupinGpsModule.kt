@@ -11,8 +11,24 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Handler
 import android.os.PowerManager
+import android.app.NotificationManager
+import android.bluetooth.BluetoothManager
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.provider.Settings
+import com.google.android.gms.common.api.ResolvableApiException
 import com.google.android.gms.location.ActivityRecognition
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
+import com.google.android.gms.location.Priority
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.ramupingps.engine.EngineQueue
+import expo.modules.ramupingps.engine.EngineStore
+import expo.modules.ramupingps.engine.LocationEngineService
+import org.json.JSONArray
+import org.json.JSONObject
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -38,6 +54,179 @@ class RamupinGpsModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("RamupinGps")
+
+    // ── 위치 엔진 (위치수집 설계서 v1.0, 12-09) ──────────────────────────
+    Events("onEngineStatus")
+
+    OnStartObserving("onEngineStatus") {
+      LocationEngineService.listener = { status -> sendEvent("onEngineStatus", toMap(status)) }
+    }
+    OnStopObserving("onEngineStatus") {
+      LocationEngineService.listener = null
+    }
+
+    Function("engineAvailable") { true }
+
+    /**
+     * 서버 주소·엔진 토큰·원격 설정·알림 글을 넘깁니다 (로그인할 때, 앱이 켜질 때).
+     * 토큰은 위치 올리기 전용(scope 'loc'). 새 토큰이 오면 '거절됨' 표시를 풉니다
+     */
+    Function("engineConfigure") { config: Map<String, Any?> ->
+      val store = EngineStore(context)
+      (config["apiBase"] as? String)?.let { store.apiBase = it.trimEnd('/') }
+      (config["token"] as? String)?.let {
+        if (it != store.token) store.tokenRejected = false
+        store.token = it
+      }
+      (config["params"] as? Map<*, *>)?.let { store.saveParams(JSONObject(it)) }
+      (config["appVersion"] as? String)?.let { store.appVersion = it }
+      (config["notificationTitle"] as? String)?.let { store.notificationTitle = it }
+      (config["notificationBody"] as? String)?.let { store.notificationBody = it }
+      LocationEngineService.instance?.let { LocationEngineService.deliver(context, Intent(LocationEngineService.ACTION_FLUSH)) }
+      true
+    }
+
+    /** 공유 켜기. 화면이 앞에 있을 때 불러야 합니다 (안드로이드 12+ 포그라운드 서비스 시작 제한) */
+    Function("engineStart") {
+      val store = EngineStore(context)
+      store.enabled = true
+      store.paused = false
+      val intent = Intent(context, LocationEngineService::class.java).setAction(LocationEngineService.ACTION_START)
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+        true
+      } catch (e: Exception) {
+        store.appendLog("엔진 시작 실패: ${e.javaClass.simpleName}")
+        false
+      }
+    }
+
+    /** 공유 끄기. sendOff = 친구에게 '위치 공유 꺼짐' 을 알림 (로그아웃이면 false) */
+    Function("engineStop") { sendOff: Boolean ->
+      val store = EngineStore(context)
+      store.enabled = false
+      if (LocationEngineService.instance != null) {
+        LocationEngineService.deliver(context, Intent(LocationEngineService.ACTION_STOP).putExtra(LocationEngineService.EXTRA_SEND_OFF, sendOff))
+      } else {
+        store.coreState = null
+        EngineQueue(context).clear()
+      }
+      if (!sendOff) {
+        store.token = null
+      }
+      true
+    }
+
+    /** 숨김 모드 '서버에도 안 보내기' (WBS 12.7): 엔진을 멈추되 공유 꺼짐은 알리지 않음 */
+    Function("engineSetPaused") { paused: Boolean ->
+      val store = EngineStore(context)
+      if (store.paused == paused) return@Function true
+      store.paused = paused
+      if (paused) {
+        LocationEngineService.instance?.let { LocationEngineService.deliver(context, Intent(LocationEngineService.ACTION_STOP).putExtra(LocationEngineService.EXTRA_SEND_OFF, false)) }
+      } else if (store.enabled) {
+        val intent = Intent(context, LocationEngineService::class.java).setAction(LocationEngineService.ACTION_START)
+        runCatching { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent) }
+      }
+      true
+    }
+
+    /** LIVE 시작 (친구가 봄 = 'live', SOS = 'sos'). 푸시·소켓으로 요청이 오면 앱이 부릅니다 */
+    /** 0 이하를 넘기면 엔진 원격 설정값(LIVE_MAX_DURATION·LIVE_INTERVAL)을 씁니다 */
+    Function("engineStartLive") { durationSec: Double, intervalSec: Double, reason: String ->
+      val intent = Intent(LocationEngineService.ACTION_LIVE).putExtra(LocationEngineService.EXTRA_REASON, reason)
+      if (durationSec > 0) intent.putExtra(LocationEngineService.EXTRA_DURATION, durationSec.toLong())
+      if (intervalSec > 0) intent.putExtra(LocationEngineService.EXTRA_INTERVAL, intervalSec.toLong())
+      LocationEngineService.deliver(context, intent)
+      true
+    }
+
+    Function("engineStopLive") { reason: String ->
+      LocationEngineService.deliver(context, Intent(LocationEngineService.ACTION_LIVE_STOP).putExtra(LocationEngineService.EXTRA_REASON, reason))
+      true
+    }
+
+    Function("engineFlush") {
+      LocationEngineService.deliver(context, Intent(LocationEngineService.ACTION_FLUSH))
+      true
+    }
+
+    Function("engineStatus") {
+      val running = LocationEngineService.instance
+      toMap(running?.status() ?: LocationEngineService.statusOf(EngineStore(context), null, EngineQueue(context).count()))
+    }
+
+    /** 디버그 기록 (설계서 19장 9번) */
+    Function("engineLog") { EngineStore(context).log() }
+    Function("engineClearLog") { EngineStore(context).clearLog() }
+
+    /**
+     * 위치 상태 점검 (설계서 15장). 초록/빨강으로 보여 줄 항목들.
+     * googleAccuracy(위치 정확도 향상)는 구글 설정을 물어봐야 해서 비동기입니다
+     */
+    AsyncFunction("engineChecks") { promise: Promise ->
+      val ctx = context
+      val fine = ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+      val coarse = ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+      val background = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+      val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+      val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+      val wifi = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+      val bt = runCatching { (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter?.isEnabled }.getOrNull()
+      val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      val result = mutableMapOf<String, Any?>(
+        "locationAlways" to (background && (fine || coarse)),
+        "locationWhileUsing" to (fine || coarse),
+        "precise" to fine,
+        "locationServices" to (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) locationManager.isLocationEnabled else locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)),
+        "wifi" to wifi.isWifiEnabled,
+        "wifiScanAlways" to wifi.isScanAlwaysAvailable,
+        "bluetooth" to bt,
+        "activity" to hasActivityPermission(),
+        "batteryOptimizationIgnored" to pm.isIgnoringBatteryOptimizations(ctx.packageName),
+        "backgroundRestricted" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && am.isBackgroundRestricted),
+        "powerSaving" to pm.isPowerSaveMode,
+        "notifications" to nm.areNotificationsEnabled(),
+        "manufacturer" to Build.MANUFACTURER,
+      )
+      val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 10_000).build()
+      LocationServices.getSettingsClient(ctx)
+        .checkLocationSettings(LocationSettingsRequest.Builder().addLocationRequest(request).build())
+        .addOnSuccessListener { result["googleAccuracy"] = true; promise.resolve(result) }
+        .addOnFailureListener { result["googleAccuracy"] = false; promise.resolve(result) }
+    }
+
+    /** 위치 정확도 향상(Wi-Fi·블루투스 스캔)을 시스템 팝업으로 한 번에 켜기 (설계서 14.1) */
+    AsyncFunction("engineResolveAccuracy") { promise: Promise ->
+      val activity = appContext.currentActivity
+      val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 10_000).build()
+      LocationServices.getSettingsClient(context)
+        .checkLocationSettings(LocationSettingsRequest.Builder().addLocationRequest(request).setAlwaysShow(true).build())
+        .addOnSuccessListener { promise.resolve(true) }
+        .addOnFailureListener { e ->
+          if (e is ResolvableApiException && activity != null) {
+            runCatching { e.startResolutionForResult(activity, 4130) }
+            promise.resolve(false)
+          } else {
+            promise.resolve(false)
+          }
+        }
+    }
+
+    /** 점검 화면의 빨간 항목 → 해당 설정 화면 (설계서 15장) */
+    Function("engineOpenSettings") { kind: String ->
+      val pkg = context.packageName
+      val intent = when (kind) {
+        "location" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+        "wifi" -> Intent(Settings.ACTION_WIFI_SETTINGS)
+        "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+        "battery" -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        "powerSaving" -> Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+        "notifications" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg) else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+        else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+      }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      runCatching { context.startActivity(intent) }.isSuccess
+    }
 
     /**
      * 백그라운드 실행 상태 (대표 리포트 4차: 삼성 배터리 설정 '제한'이면 화면을 끈 뒤 위치가 안 가서
@@ -141,6 +330,16 @@ class RamupinGpsModule : Module() {
       callback?.let { locationManager.unregisterGnssStatusCallback(it) }
       callback = null
     }
+  }
+
+  /** JSON → JS 로 넘길 수 있는 Map */
+  private fun toMap(o: JSONObject): Map<String, Any?> = o.keys().asSequence().associateWith { k -> unwrap(o.opt(k)) }
+
+  private fun unwrap(v: Any?): Any? = when (v) {
+    null, JSONObject.NULL -> null
+    is JSONObject -> toMap(v)
+    is JSONArray -> (0 until v.length()).map { unwrap(v.opt(it)) }
+    else -> v
   }
 
   private fun hasActivityPermission() =

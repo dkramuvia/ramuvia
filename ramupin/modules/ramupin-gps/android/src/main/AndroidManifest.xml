@@ -1,8 +1,34 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
   <application>
     <!-- 활동 인식 결과를 받는 곳. 앱이 꺼져 있어도 안드로이드가 깨웁니다 (WBS 2.3) -->
     <receiver
       android:name=".ActivityReceiver"
       android:exported="false" />
+
+    <!-- 위치 엔진 (위치수집 설계서 v1.0, 12-09): 위치 공유가 켜져 있는 동안 도는 포그라운드 서비스 -->
+    <service
+      android:name=".engine.LocationEngineService"
+      android:exported="false"
+      android:foregroundServiceType="location" />
+
+    <!-- 지오펜스 이탈·활동 전환·생존 신호 알람으로 엔진을 깨웁니다 (PendingIntent 전용, 밖에서 못 부름) -->
+    <receiver
+      android:name=".engine.EngineReceiver"
+      android:exported="false" />
+
+    <!-- 부팅·앱 업데이트 뒤 공유가 켜져 있었으면 엔진을 다시 띄웁니다. 시스템만 보내는 방송만 받습니다 -->
+    <receiver
+      android:name=".engine.EngineBootReceiver"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
   </application>
 </manifest>

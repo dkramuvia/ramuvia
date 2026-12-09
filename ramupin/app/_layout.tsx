@@ -41,6 +41,7 @@ export default function RootLayout() {
   // 강제 종료·앱 업데이트 뒤에는 안드로이드가 위치 수집을 되살려 주지 않아서, 앱이 켜질 때 직접 되살립니다.
   // 켜지는 순간 화면이 아직 앞에 없으면 안드로이드 12+ 가 거부하므로, 앞으로 올 때마다 다시 확인합니다 (10-19)
   useEffect(() => {
+    // 로그인하면(isSignedIn) 다시 확인합니다 — 위치 엔진은 로그인해야 토큰을 받습니다
     void resumeBackgroundTrackingIfWanted();
     // 켜지는 중에는 화면이 앞에 있다고 나와도 거부될 때가 있어 조금 뒤 한 번 더 (이미 돌고 있으면 바로 끝남)
     const retry = setTimeout(() => void resumeBackgroundTrackingIfWanted(), 3000);
@@ -51,7 +52,7 @@ export default function RootLayout() {
       clearTimeout(retry);
       sub.remove();
     };
-  }, []);
+  }, [isSignedIn]);
 
   // 폰트가 늦게 적용되면 글자가 깜빡이므로 로드가 끝난 뒤 그립니다 (실패하면 시스템 폰트로 진행)
   // 개발용 서버 로그인 중이면 토큰을 받을 때까지 기다립니다 (최대 6초)

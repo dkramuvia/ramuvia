@@ -21,6 +21,8 @@ import { isNearGeofence } from './geofenceSnapshot';
 import { isSosActive } from './sosMode';
 import { isWatched } from './watchMode';
 import { enqueueLocation, flushIfDue } from './uploader';
+import { enginePaused, engineStatus, startEngine, stopEngine, syncEngine, usesEngine } from './engine';
+import { isHiddenFromServer } from './hideScope';
 import type { MyLocation } from './useMyLocation';
 
 /**
@@ -254,6 +256,11 @@ function toMyLocation({ coords, timestamp }: Location.LocationObject): MyLocatio
 }
 
 export async function isBackgroundTrackingOn(): Promise<boolean> {
+  // 네이티브 위치 엔진 (위치수집 설계서 v1.0): 엔진이 켜져 돌고 있으면 켜진 것
+  if (usesEngine()) {
+    const status = engineStatus();
+    return !!status?.enabled && (status.running || status.paused);
+  }
   try {
     return await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK);
   } catch {
@@ -293,6 +300,15 @@ export async function startBackgroundTracking(): Promise<StartResult> {
     }
   }
 
+  if (usesEngine()) {
+    // 예전 수집이 돌고 있으면 끕니다 — 엔진과 둘이 같이 보내면 안 됩니다
+    await stopLegacyTask();
+    const ok = await startEngine();
+    if (!ok) return 'error';
+    await Storage.setItem(WANT_TRACKING_KEY, 'on');
+    return 'started';
+  }
+
   if (await isBackgroundTrackingOn()) return 'started';
 
   // 위성 수·신호 강도 구독 (WBS 2.3). 모듈이 없는 빌드에서는 false 만 돌아옵니다
@@ -314,6 +330,7 @@ export async function startBackgroundTracking(): Promise<StartResult> {
 export async function resumeBackgroundTrackingIfWanted(): Promise<boolean> {
   try {
     if ((await Storage.getItem(WANT_TRACKING_KEY)) !== 'on') return false;
+    if (usesEngine()) return await resumeEngine();
     if (await isBackgroundTrackingOn()) return true;
 
     const background = await Location.getBackgroundPermissionsAsync();
@@ -387,7 +404,44 @@ async function startUpdates(intervalSec: number, accuracy: Location.LocationAccu
   }
 }
 
+/** 예전 expo-location 수집이 돌고 있으면 끕니다 (엔진으로 바꾼 기기) */
+async function stopLegacyTask() {
+  try {
+    if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+  } catch (e) {
+    console.warn('[location/bg] 예전 수집 끄기 실패', String(e));
+  }
+}
+
+/**
+ * 앱이 켜질 때 엔진을 되살립니다. 엔진은 부팅·지오펜스로 스스로 깨어나지만,
+ * 강제 종료 뒤나 토큰이 바뀐 경우를 위해 화면이 앞에 올 때마다 확인합니다
+ */
+async function resumeEngine(): Promise<boolean> {
+  await stopLegacyTask();
+  await syncEngine();
+  let status = engineStatus();
+  // 숨김 기간이 끝났으면 다시 켭니다
+  if (status?.paused && !isHiddenFromServer() && AppState.currentState === 'active') {
+    enginePaused(false);
+    status = engineStatus();
+  }
+  if (status?.enabled && status.running) return true;
+  if (status?.paused) return true;
+  const background = await Location.getBackgroundPermissionsAsync();
+  if (background.status !== Location.PermissionStatus.GRANTED) return false;
+  if (AppState.currentState !== 'active') return false;
+  return startEngine();
+}
+
 export async function stopBackgroundTracking(): Promise<void> {
+  if (usesEngine()) {
+    // 공유 끄기: 친구에게 '위치 공유 꺼짐' 을 알리고 멈춥니다 (설계서 4.6)
+    stopEngine(true);
+    await stopLegacyTask();
+    await Storage.setItem(WANT_TRACKING_KEY, 'off');
+    return;
+  }
   if (await isBackgroundTrackingOn()) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
   stopSatelliteUpdates();
   void stopActivityUpdates();
@@ -415,6 +469,12 @@ export const currentIntervalSec = () => appliedIntervalSec;
  * 없습니다. 수집이 이미 기준점을 옮긴 시각을 기기에 적어 두고 있어 그대로 읽습니다.
  */
 export async function stayedSince(): Promise<string | null> {
+  if (usesEngine()) {
+    const status = engineStatus();
+    if (!status?.enabled) return null;
+    if (status.state !== 'STATIONARY' || !status.stationarySince) return null;
+    return new Date(status.stationarySince).toISOString();
+  }
   await loadAnchor();
   return anchor?.at ? new Date(anchor.at).toISOString() : null;
 }

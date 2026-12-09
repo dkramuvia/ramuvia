@@ -1,6 +1,8 @@
 import { isLocationOutdated, outdatedLabel } from '@/features/friends/staleLocation';
 import i18n from '@/i18n';
 import { formatSpeed, usePreferencesStore } from '@/stores/preferencesStore';
+import { formatRelativeTime } from '@/utils/time';
+import type { Friend } from '@/types/models';
 
 /**
  * 지도 마커에 띄울 상태 한 줄 (피그마 지도 메인, 2026-09-28판).
@@ -53,6 +55,20 @@ export interface StatusInput {
   moving?: boolean | null;
   /** 친구의 마지막 위치 시각 (ISO). 오래됐으면 이동 상태 대신 '위치 오래됨' 배지 */
   updatedAt?: string | null;
+  /**
+   * 위치수집 설계서 v1.0 11장 (12-09). 서버가 마지막 연락(위치 또는 생존 신호)으로 정한 상태.
+   * 있으면 위치 시각 대신 이것으로 '오래됨' 을 판단합니다 — 새 엔진은 머무는 동안 위치를 보내지 않습니다
+   */
+  contactState?: Friend['contactState'];
+  lastContactAt?: string | null;
+  /** 새 엔진의 이동 수단 (WALKING · RUNNING · CYCLING · VEHICLE) */
+  motionState?: string | null;
+  /** 연락 확인 필요일 때 '배터리 N%였음' (설계서 11장 원인 추정) */
+  battery?: number | null;
+  /** 실시간(LIVE) 중 → '실시간 · ' (설계서 13장) */
+  live?: boolean;
+  /** 지켜보는데 LIVE 가 10초 안에 응답하지 않음 → '최근 위치 · ' (설계서 13장) */
+  recentOnly?: boolean;
 }
 
 export interface MovementStatus {
@@ -64,9 +80,57 @@ export interface MovementStatus {
   outdated?: boolean;
 }
 
-export function statusText({ activity, speedKmh, stayedSince, moving, updatedAt }: StatusInput): MovementStatus | null {
-  // 30분 넘게 지난 위치는 주황 '위치 오래됨 · N시간 전' (12-04 이동수신 보고서 문제 6)
-  if (updatedAt && isLocationOutdated(updatedAt)) return { text: outdatedLabel(updatedAt), kind: 'staying', outdated: true };
+export function statusText(input: StatusInput): MovementStatus | null {
+  const base = movementText(input);
+  if (!base || base.outdated) return base;
+  // 실시간·최근 위치 표시 (설계서 13장)
+  if (input.live) return { ...base, text: i18n.t('map.statusAgo', { text: i18n.t('map.statusLive'), ago: base.text }) };
+  if (input.recentOnly) return { ...base, text: i18n.t('map.statusAgo', { text: i18n.t('map.statusRecent'), ago: base.text }) };
+  return base;
+}
+
+function movementText(input: StatusInput): MovementStatus | null {
+  const { contactState, lastContactAt, battery } = input;
+  // 설계서 11장: 새 데이터가 없다는 이유로 '정지' 로 바꾸지 않고, 연락 상태로 알립니다
+  if (contactState === 'sharing_off') return { text: i18n.t('map.statusSharingOff'), kind: 'staying', outdated: true };
+  if (contactState === 'no_contact') {
+    const text = battery != null ? i18n.t('map.statusNoContactBattery', { battery }) : i18n.t('map.statusNoContact');
+    return { text, kind: 'staying', outdated: true };
+  }
+  if (contactState === 'stale' && lastContactAt) return { text: i18n.t('map.statusStale', { ago: formatRelativeTime(lastContactAt) }), kind: 'staying', outdated: true };
+  if (contactState === 'low_battery') return { text: i18n.t('map.statusLowBattery'), kind: 'staying', outdated: true };
+  const moving = engineMovement(input);
+  if (moving) return moving;
+  return legacyText(input);
+}
+
+/** 새 엔진이 알려 준 이동 수단 (이동 중일 때만). 오래된 위치면 '· 3분 전' 을 붙입니다 */
+function engineMovement({ motionState, moving, speedKmh, updatedAt }: StatusInput): MovementStatus | null {
+  if (!motionState || moving !== true) return null;
+  const speed = speedKmh ?? null;
+  let status: MovementStatus | null = null;
+  if (motionState === 'WALKING') status = { text: i18n.t('map.statusWalking'), kind: 'walking' };
+  else if (motionState === 'RUNNING') status = { text: i18n.t('map.statusRunning'), kind: 'walking' };
+  else if (motionState === 'CYCLING') status = { text: i18n.t('map.statusCycling'), kind: 'bicycle' };
+  else if (motionState === 'VEHICLE') {
+    const kind = kindForSpeed(speed);
+    status = {
+      text: speed != null ? i18n.t('map.statusMoving', { speed: formatSpeed(speed, usePreferencesStore.getState().speedUnit) }) : i18n.t('map.statusVehicle'),
+      kind: kind === 'staying' || kind === 'walking' || kind === 'bicycle' ? 'car' : kind,
+    };
+  }
+  if (!status) return null;
+  // 측정 시각 표시 (설계서 13장): 2분 넘은 위치면 '· 3분 전'
+  if (updatedAt && Date.now() - new Date(updatedAt).getTime() > 2 * 60_000) {
+    return { ...status, text: i18n.t('map.statusAgo', { text: status.text, ago: formatRelativeTime(updatedAt) }) };
+  }
+  return status;
+}
+
+function legacyText({ activity, speedKmh, stayedSince, moving, updatedAt, contactState }: StatusInput): MovementStatus | null {
+  // 30분 넘게 지난 위치는 주황 '위치 오래됨 · N시간 전' (12-04 이동수신 보고서 문제 6).
+  // 서버가 연락 상태를 주면(새 서버) 위에서 이미 판단했으므로 위치 시각으로는 보지 않습니다
+  if (!contactState && updatedAt && isLocationOutdated(updatedAt)) return { text: outdatedLabel(updatedAt), kind: 'staying', outdated: true };
   const speed = speedKmh ?? null;
   const movingBySpeed = speed != null && speed >= MOVING_SPEED_KMH;
   const walking = activity === 'walking' || activity === 'on_foot';

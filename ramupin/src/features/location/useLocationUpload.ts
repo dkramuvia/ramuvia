@@ -7,6 +7,7 @@ import { enqueueLocation, flushIfDue, flushLocationOutbox } from './uploader';
 import { isSosActive } from './sosMode';
 import type { MyLocation } from './useMyLocation';
 import { isWatched } from './watchMode';
+import { engineIsCollecting } from './engine';
 
 /** 보낼 때가 됐는지 확인하는 간격(초). 실제 전송 주기는 정책값(uploadIntervalSec)입니다 */
 const TICK_SEC = 10;
@@ -36,6 +37,8 @@ export function useLocationUpload(location: MyLocation | null) {
 
   useEffect(() => {
     if (!location) return;
+    // 네이티브 위치 엔진이 수집·전송을 맡고 있으면 화면 쪽은 보내지 않습니다 (둘이 같이 보내면 상태가 흔들림)
+    if (engineIsCollecting()) return;
     // 걷는 속도(3km/h) 이상이면 이동 중으로 봅니다
     const moving = (location.speedKmh ?? 0) >= 3;
     const rule =

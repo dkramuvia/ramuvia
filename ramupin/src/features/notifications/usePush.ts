@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { inbox } from '@/db/inbox';
 import { handleDataOnlyPush, isDataOnlyPush, speakTitleBody } from './dataOnlyPush';
+import { handleEnginePush } from '@/features/location/engine';
 import { registerForPush } from './push';
 import { selectIsSignedIn, useAuthStore } from '@/stores/authStore';
 import { queryClient } from '@/api/queryClient';
@@ -34,6 +35,8 @@ export function usePush() {
   // 2) 받은 알림을 보관함에 저장
   useEffect(() => {
     const received = Notifications.addNotificationReceivedListener((notification) => {
+      // 위치 엔진 신호(LIVE 요청)는 알림이 아닙니다
+      if (handleEnginePush(notification.request.content.data)) return;
       // 데이터만 온 푸시는 알림을 앱이 직접 띄웁니다. 띄운 알림이 다시 여기로 와서 보관함에 남습니다
       if (isDataOnlyPush(notification.request.content.data)) {
         void handleDataOnlyPush(notification.request.content.data);

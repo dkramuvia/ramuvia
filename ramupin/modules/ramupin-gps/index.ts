@@ -1,4 +1,15 @@
-import type { ActivityStatus, ActivityType, EnabledProviders, SatelliteStatus } from './src/RamupinGps.types';
+import type {
+  ActivityStatus,
+  ActivityType,
+  EnabledProviders,
+  EngineChecks,
+  EngineFix,
+  EngineMotion,
+  EngineSettingsKind,
+  EngineStateName,
+  EngineStatus,
+  SatelliteStatus,
+} from './src/RamupinGps.types';
 
 /**
  * GPS 부가 정보 (WBS 2.2·2.3): 위성 수, 신호 강도, 위치 제공자.
@@ -21,12 +32,40 @@ type GpsNative = {
 };
 
 let native: GpsNative | null = null;
+/** 위치 엔진까지 포함한 전체 모듈 (이벤트 구독용) */
+let engineNative: EngineNative | null = null;
 try {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  native = (require('./src/RamupinGpsModule') as { default: GpsNative }).default;
+  const mod = (require('./src/RamupinGpsModule') as { default: GpsNative & EngineNative }).default;
+  native = mod;
+  engineNative = typeof mod.engineAvailable === 'function' ? mod : null;
 } catch {
   native = null;
 }
+
+type EngineNative = {
+  engineAvailable(): boolean;
+  engineConfigure(config: Record<string, unknown>): boolean;
+  engineStart(): boolean;
+  engineStop(sendOff: boolean): boolean;
+  engineSetPaused(paused: boolean): boolean;
+  engineStartLive(durationSec: number, intervalSec: number, reason: string): boolean;
+  engineStopLive(reason: string): boolean;
+  engineFlush(): boolean;
+  engineStatus(): EngineStatus;
+  engineLog(): string[];
+  engineClearLog(): void;
+  engineChecks(): Promise<EngineChecks>;
+  engineResolveAccuracy(): Promise<boolean>;
+  engineOpenSettings(kind: EngineSettingsKind): boolean;
+  addListener(event: 'onEngineStatus', listener: (status: EngineStatus) => void): { remove(): void };
+};
+
+/**
+ * 네이티브 위치 엔진 (위치수집 설계서 v1.0). 안드로이드 새 빌드에만 있습니다.
+ * 없으면(아이폰·옛 빌드) null — 이때는 예전 expo-location 수집을 씁니다
+ */
+export const locationEngine: EngineNative | null = engineNative;
 
 /** 네이티브 모듈이 이 빌드에 들어 있는지 */
 export const isGpsModuleAvailable = () => native !== null;
@@ -110,4 +149,4 @@ export function getBackgroundState(): { restricted: boolean; optimized: boolean 
   }
 }
 
-export type { ActivityStatus, ActivityType, EnabledProviders, SatelliteStatus };
+export type { ActivityStatus, ActivityType, EnabledProviders, EngineChecks, EngineFix, EngineMotion, EngineSettingsKind, EngineStateName, EngineStatus, SatelliteStatus };

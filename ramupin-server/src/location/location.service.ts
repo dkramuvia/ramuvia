@@ -364,7 +364,13 @@ export class LocationService {
       const at = new Date(p.measuredAt);
       const event = p.eventType;
       if (event === 'DEPART') {
-        await this.db.updateTable('location.stays').set({ ended_at: at }).where('user_id', '=', userId).where('ended_at', 'is', null).execute();
+        // 늦게 도착한 묶음은 시각이 체류 시작보다 이를 수 있어, 끝 시각이 시작보다 앞서지 않게 합니다
+        await this.db
+          .updateTable('location.stays')
+          .set((eb) => ({ ended_at: sql<Date>`GREATEST(${eb.ref('started_at')}, ${at})` }))
+          .where('user_id', '=', userId)
+          .where('ended_at', 'is', null)
+          .execute();
         await this.closeTrip(userId, at);
         await this.db
           .insertInto('location.trips')
@@ -376,7 +382,13 @@ export class LocationService {
       } else if (event === 'ARRIVE') {
         await this.appendTrip(userId, p, at);
         await this.closeTrip(userId, at);
-        await this.db.updateTable('location.stays').set({ ended_at: at }).where('user_id', '=', userId).where('ended_at', 'is', null).execute();
+        // 늦게 도착한 묶음은 시각이 체류 시작보다 이를 수 있어, 끝 시각이 시작보다 앞서지 않게 합니다
+        await this.db
+          .updateTable('location.stays')
+          .set((eb) => ({ ended_at: sql<Date>`GREATEST(${eb.ref('started_at')}, ${at})` }))
+          .where('user_id', '=', userId)
+          .where('ended_at', 'is', null)
+          .execute();
         const params = await this.engineParamsFor(userId);
         await this.db
           .insertInto('location.stays')
@@ -411,13 +423,14 @@ export class LocationService {
     const simplified = simplifyPath(body.p);
     await this.db
       .updateTable('location.trips')
-      .set({
-        ended_at: at,
+      .set((eb) => ({
+        // 끝 시각이 시작보다 앞서지 않게 (늦게 도착한 묶음)
+        ended_at: sql<Date>`GREATEST(${eb.ref('started_at')}, ${at})`,
         path_enc: encryptLocation({ ...body, p: simplified }),
         point_count: simplified.length,
         distance_m: Math.round(pathDistanceM(body.p)),
         mode: dominantMode(Object.entries(body.m).flatMap(([m, n]) => Array<string>(n).fill(m))),
-      })
+      }))
       .where('id', '=', open.id)
       .execute();
   }
@@ -540,6 +553,48 @@ export class LocationService {
       .orderBy('measured_at')
       .execute();
     return rows.map((r) => ({ ...readCoords(r.latitude_enc, r.longitude_enc), accuracy: r.accuracy, measured_at: r.measured_at }));
+  }
+
+  /**
+   * 하루 동선을 체류·이동 구간에서 점으로 되살립니다 (위치수집 설계서 12장, 20장 Q6 — 12-10 대표 결정 원본 7일).
+   *
+   * 1. 원본 좌표는 7일만 두므로, 그보다 오래된 날의 동선(등급별 15·30일)은 체류·이동 구간으로 그립니다.
+   * 2. 새 엔진은 머무는 동안 좌표를 보내지 않아 원본만으로는 머문 곳이 비어 보일 수 있어, 체류는 늘 함께 넣습니다.
+   *    체류 하나 = 들어온 시각·나간 시각의 두 점 (stay-detection 은 두 점 사이 시간으로 머묾을 판단합니다).
+   * includeTrips: 원본 좌표가 없을 때만 이동 경로 점을 넣습니다 (있으면 원본과 겹침)
+   */
+  async daySummaryPoints(userId: string, from: Date, to: Date, includeTrips: boolean) {
+    const nowMs = Date.now();
+    const clamp = (ms: number) => new Date(Math.min(Math.max(ms, from.getTime()), to.getTime(), nowMs));
+    const out: { latitude: number; longitude: number; accuracy: number | null; measured_at: Date }[] = [];
+    const stays = await this.db
+      .selectFrom('location.stays')
+      .select(['latitude_enc', 'longitude_enc', 'radius_m', 'started_at', 'ended_at'])
+      .where('user_id', '=', userId)
+      .where('started_at', '<', to)
+      .where((eb) => eb.or([eb('ended_at', 'is', null), eb('ended_at', '>=', from)]))
+      .execute();
+    for (const st of stays) {
+      const c = readCoords(st.latitude_enc, st.longitude_enc);
+      const accuracy = Math.min(st.radius_m, 50);
+      out.push({ ...c, accuracy, measured_at: clamp(st.started_at.getTime()) });
+      out.push({ ...c, accuracy, measured_at: clamp((st.ended_at ?? new Date(nowMs)).getTime()) });
+    }
+    if (includeTrips) {
+      const trips = await this.db
+        .selectFrom('location.trips')
+        .select(['path_enc'])
+        .where('user_id', '=', userId)
+        .where('started_at', '<', to)
+        .where((eb) => eb.or([eb('ended_at', 'is', null), eb('ended_at', '>=', from)]))
+        .execute();
+      for (const t of trips) {
+        for (const [latitude, longitude, ms] of decryptLocation<TripBody>(t.path_enc).p) {
+          if (ms >= from.getTime() && ms < to.getTime()) out.push({ latitude, longitude, accuracy: 10, measured_at: new Date(ms) });
+        }
+      }
+    }
+    return out.sort((a, b) => a.measured_at.getTime() - b.measured_at.getTime());
   }
 
   /**

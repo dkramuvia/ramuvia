@@ -31,12 +31,17 @@ try {
   check(/ 40[13] /.test(String(e)), `엔진 토큰으로 친구 목록은 거절 (${String(e).split(' ').slice(2, 3)})`);
 }
 
-// 3. 출발 → 이동 → 도착
-const START = { latitude: 37.4786, longitude: 126.8776 };
+// 3. 출발 → 이동 → 도착. 지난번 도착한 곳(진행 중 체류)에서 출발해 233m 갔다가, 다음 실행은 되돌아옵니다
+const BASE = { latitude: 37.4786, longitude: 126.8776 };
+const todayKst = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+const before0 = await call('GET', `/locations/stays-trips?date=${todayKst}`, 지원.accessToken);
+const openBefore = before0.stays?.find((s) => !s.endedAt);
+const START = openBefore ? { latitude: openBefore.latitude, longitude: openBefore.longitude } : BASE;
+const DIR = START.latitude > BASE.latitude + 0.001 ? -1 : 1;
 const now = Date.now();
 let seq = Math.floor(now / 1000) * 100 + 50;
 const pt = (secAgo, dLat, eventType, extra = {}) => ({
-  latitude: START.latitude + dLat,
+  latitude: START.latitude + DIR * dLat,
   longitude: START.longitude,
   accuracy: 8,
   measuredAt: new Date(now - secAgo * 1000).toISOString(),
@@ -88,6 +93,19 @@ const after = afterList.find((f) => f.id === 지원.id);
 check(!!after?.lastContactAt && (!before?.lastContactAt || after.lastContactAt > before.lastContactAt), `마지막 연락 시각 새로워짐 (${after?.lastContactAt})`);
 check(after?.contactState === 'ok', `연락 상태 ok (${after?.contactState})`);
 check(after?.batteryLevel === 77, `위치 없는 신호의 배터리도 반영 (${after?.batteryLevel})`);
+
+// 5. 공유를 꺼도 마지막 위치는 보임 (20장 Q3, 12-10 대표 결정)
+r = await call('POST', '/locations', et.token, { events: [{ seq: seq++, eventType: 'SHARING_OFF', engineState: 'OFF' }] });
+await wait(500);
+const offList = await call('GET', '/friends', 강한.accessToken);
+const off = offList.find((f) => f.id === 지원.id);
+check(off?.contactState === 'sharing_off' && !!off?.location, `공유 꺼짐이어도 마지막 위치 보임 (${off?.contactState}, ${off?.location ? '위치 있음' : '위치 없음'})`);
+// 다시 켬 (생존 신호)
+await call('POST', '/locations', et.token, { events: [{ seq: seq++, eventType: 'HEARTBEAT', battery: 77, engineState: 'STATIONARY' }] });
+
+// 6. 오늘 동선에 체류가 들어감 (원본 + 체류·이동 구간, 20장 Q6)
+const j = await call('GET', `/users/${지원.id}/journey/today?date=${today}`, 지원.accessToken).catch((e) => ({ error: String(e) }));
+check(Array.isArray(j?.stops) && j.stops.length > 0, `오늘 동선에 머문 곳 있음 (${j?.stops?.length ?? j?.error})`);
 
 console.log(failed ? `\n${failed}개 실패` : '\n모두 통과');
 process.exit(failed ? 1 : 0);

@@ -29,6 +29,8 @@ const FIRST_RUN_DELAY_MS = 60_000;
 const USER_BATCH = 500;
 /** 체류·이동 구간 보관 일수 (설계서 12.4 제안) */
 export const STAY_TRIP_KEEP_DAYS = 30;
+/** 원본 좌표 보관 일수 (설계서 12.4 제안, 20장 Q6 12-10 대표 확정). 위치정보 확인자료(6개월)와는 별개입니다 */
+export const RAW_KEEP_DAYS = 7;
 
 @Injectable()
 export class RetentionService implements OnModuleInit, OnApplicationShutdown {
@@ -70,7 +72,7 @@ export class RetentionService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * 체류·이동 구간은 30일 (위치수집 설계서 12.4 제안값, 20장 Q6 확정 전).
+   * 체류·이동 구간은 30일 (위치수집 설계서 12.4, 20장 Q6 — 12-10 대표 확정). 등급 일수가 더 짧으면 deleteByPlan 이 먼저 지웁니다.
    * 진행 중(끝나지 않은) 구간은 남깁니다. 원본 위치(location_points)의 보관 기간은 바꾸지 않습니다
    */
   async deleteOldStaysTrips(now = Date.now()): Promise<number> {
@@ -109,10 +111,12 @@ export class RetentionService implements OnModuleInit, OnApplicationShutdown {
     for (const [days, ids] of byDays) {
       for (let i = 0; i < ids.length; i += USER_BATCH) {
         const batch = ids.slice(i, i + USER_BATCH);
+        // 원본 좌표는 등급과 상관없이 최대 7일 (설계서 12.4, 20장 Q6 — 12-10 대표 결정).
+        // 그보다 오래된 날의 동선은 체류·이동 구간(아래, 등급 일수만큼)으로 보여 줍니다
         const points = await sql`
           DELETE FROM location.location_points
           WHERE user_id = ANY(${batch}::uuid[])
-            AND measured_at < now() - make_interval(days => ${days})
+            AND measured_at < now() - make_interval(days => ${Math.min(days, RAW_KEEP_DAYS)})
         `.execute(this.db);
         // 아직 머무는(이동하는) 중인 것(ended_at 없음)은 지금 상태라 남깁니다
         const stays = await sql`

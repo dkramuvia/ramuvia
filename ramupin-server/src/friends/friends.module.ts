@@ -210,15 +210,12 @@ class FriendsService {
       };
       const contact = contacts.get(r.id);
       const status = r.their_show_status ? contactStatus(loc, contact, thresholds.get(r.id), now) : null;
-      // 공유를 끈 사람은 마지막 위치도 숨깁니다 (설계서 4.6, 20장 Q3 제안값 '숨김')
-      if (status?.contactState === 'sharing_off') {
-        Object.assign(friend, status);
-        return friend;
-      }
+      // 공유를 끈 사람도 마지막 위치는 보여 줍니다 (설계서 20장 Q3, 12-10 대표 결정 '마지막 위치 표시').
+      // 배지는 '위치 공유 꺼짐' 이고, 온라인으로 치지 않습니다
       if (status) {
         Object.assign(friend, status);
         // 새 엔진은 머무는 동안 위치를 보내지 않으므로, 연락이 살아 있으면 온라인입니다
-        if (status.contactState !== 'stale' && status.contactState !== 'no_contact') friend.isOnline = true;
+        if (status.contactState === 'ok' || status.contactState === 'low_battery') friend.isOnline = true;
       }
       if (loc) {
         const exact = theirLevel === 'exact';

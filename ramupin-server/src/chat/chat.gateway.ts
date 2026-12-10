@@ -7,7 +7,7 @@ import type { AccessTokenPayload } from '../auth/session.service.js';
 import { SessionService } from '../auth/session.service.js';
 import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
 import type { ChatMessageResponse } from './chat.service.js';
-import { WatchRegistry } from './watch.registry.js';
+import { WatchRegistry, watchMember } from './watch.registry.js';
 
 /**
  * 실시간 전달 (WBS 7.5).
@@ -34,8 +34,8 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
   @WebSocketServer()
   private server!: Server;
 
-  /** 이 서버에서 마지막으로 알린 값. 같은 말을 반복해서 보내지 않기 위한 것뿐입니다 */
-  private readonly watchMode = new Map<string, boolean>();
+  /** 이 서버에서 대상별로 마지막으로 알린 보는 사람 목록 (쉼표로 이은 id). 같은 말을 반복해서 보내지 않기 위한 것 */
+  private readonly watchMode = new Map<string, string>();
   private heartbeat: NodeJS.Timeout | null = null;
   /** 보는 사람이 생겼거나 아직 보고 있을 때 (LIVE 요청, location/live.service.ts). 순환 의존을 피하려고 등록 방식 */
   private watchListener: ((targetId: string, on: boolean) => void) | null = null;
@@ -73,11 +73,11 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
     for (const socket of this.server.sockets.sockets.values()) {
       const watching = (socket.data.watching as string[] | undefined) ?? [];
       if (watching.length === 0) continue;
-      await this.watchers.touch(watching, socket.id);
+      await this.watchers.touch(watching, watchMember(socket.data.userId as string, socket.id));
       for (const id of watching) targets.add(id);
     }
     for (const id of targets) {
-      this.server.to(`user:${id}`).emit('watch-mode', { on: true });
+      this.server.to(`user:${id}`).emit('watch-mode', { on: true, viewers: await this.watchers.viewers(id) });
       // 아직 보고 있음 → LIVE 가 끊겼으면 다시 요청 (설계서 10장 7번 연장)
       this.watchListener?.(id, true);
     }
@@ -132,8 +132,8 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
       for (const id of targets) if (!before.includes(id)) await client.join(watchRoom(id));
       client.data.watching = targets;
 
-      await this.watchers.touch(targets, client.id);
-      await this.watchers.remove(dropped, client.id);
+      await this.watchers.touch(targets, watchMember(me, client.id));
+      await this.watchers.remove(dropped, watchMember(me, client.id));
       for (const id of [...targets, ...dropped]) await this.syncWatchMode(id);
     });
 
@@ -148,18 +148,21 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
     client.data.watching = [];
     if (watching.length === 0) return;
     for (const id of watching) await client.leave(watchRoom(id));
-    await this.watchers.remove(watching, client.id);
+    await this.watchers.remove(watching, watchMember(client.data.userId as string, client.id));
     for (const id of watching) await this.syncWatchMode(id);
   }
 
   /** 보는 사람이 있는지 세어 보고, 달라졌으면 그 사람 폰에 알립니다 */
   private async syncWatchMode(targetId: string) {
-    const on = (await this.watchers.count(targetId)) > 0;
+    const viewers = await this.watchers.viewers(targetId);
+    const on = viewers.length > 0;
     // 새로 보기 시작한 사람이 있으면 LIVE 요청 (설계서 10장 4번). 여러 명이 봐도 LIVE 서비스가 한 번만 보냅니다
     this.watchListener?.(targetId, on);
-    if (this.watchMode.get(targetId) === on) return;
-    this.watchMode.set(targetId, on);
-    this.server?.to(`user:${targetId}`).emit('watch-mode', { on });
+    // 켜짐·꺼짐뿐 아니라 보는 사람이 바뀌어도 알립니다 ('○○님이 보는 중', 20장 Q4)
+    const state = viewers.join(',');
+    if (this.watchMode.get(targetId) === state) return;
+    this.watchMode.set(targetId, state);
+    this.server?.to(`user:${targetId}`).emit('watch-mode', { on, viewers });
   }
 
   /**

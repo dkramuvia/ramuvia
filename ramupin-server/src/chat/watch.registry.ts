@@ -22,17 +22,23 @@ export const WATCH_TTL_MS = 180_000;
 
 const key = (targetId: string) => `watch:${targetId}`;
 
+/**
+ * 장부에 넣는 값: "보는 사람 id|소켓 id". 보는 사람을 알아야 상대 폰에 '○○님이 보는 중' 을 띄웁니다
+ * (위치수집 설계서 16장, 20장 Q4 — 12-10 대표 결정 '표시')
+ */
+export const watchMember = (viewerId: string, socketId: string) => `${viewerId}|${socketId}`;
+
 @Injectable()
 export class WatchRegistry {
   constructor(@Inject(REDIS) private readonly redis: Redis) {}
 
   /** 보기 시작 (또는 살아 있음을 알림). 여러 대상을 한 번에 갱신합니다 */
-  async touch(targetIds: string[], socketId: string): Promise<void> {
+  async touch(targetIds: string[], member: string): Promise<void> {
     if (targetIds.length === 0) return;
     const expiresAt = Date.now() + WATCH_TTL_MS;
     const pipe = this.redis.pipeline();
     for (const id of targetIds) {
-      pipe.zadd(key(id), expiresAt, socketId);
+      pipe.zadd(key(id), expiresAt, member);
       // 아무도 갱신하지 않으면 키 자체도 사라지게 (쓰레기가 쌓이지 않도록)
       pipe.pexpire(key(id), WATCH_TTL_MS);
     }
@@ -40,10 +46,10 @@ export class WatchRegistry {
   }
 
   /** 보기를 끝냄 */
-  async remove(targetIds: string[], socketId: string): Promise<void> {
+  async remove(targetIds: string[], member: string): Promise<void> {
     if (targetIds.length === 0) return;
     const pipe = this.redis.pipeline();
-    for (const id of targetIds) pipe.zrem(key(id), socketId);
+    for (const id of targetIds) pipe.zrem(key(id), member);
     await pipe.exec();
   }
 
@@ -57,5 +63,14 @@ export class WatchRegistry {
       .exec()
       .then((rows) => [rows?.[0]?.[1] ?? 0, Number(rows?.[1]?.[1] ?? 0)] as const);
     return count;
+  }
+
+  /** 지금 보고 있는 사람 id (중복 없이). 만료된 것은 치웁니다 */
+  async viewers(targetId: string): Promise<string[]> {
+    const now = Date.now();
+    const rows = await this.redis.pipeline().zremrangebyscore(key(targetId), 0, now).zrange(key(targetId), '0', '-1').exec();
+    const members = (rows?.[1]?.[1] as string[] | undefined) ?? [];
+    // 예전 형식(소켓 id 만)은 '|' 가 없어 빠집니다. 3분 안에 저절로 사라집니다
+    return [...new Set(members.filter((m) => m.includes('|')).map((m) => m.split('|')[0]))].sort();
   }
 }

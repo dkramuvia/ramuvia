@@ -77,7 +77,7 @@ export class JourneyService {
     if (viewerId !== targetId && !(await this.canSeeRoute(viewerId, targetId))) return null;
 
     const { from, to, dateText } = dayRange(date);
-    const rows = await this.location.dayPoints(targetId, from, to);
+    const rows = await this.dayRows(targetId, from, to);
     await this.location.logAccess([targetId], viewerId, 'journey');
     if (rows.length === 0) return { userId: targetId, date: dateText, totalDistanceM: 0, stops: [], route: [] };
 
@@ -107,7 +107,7 @@ export class JourneyService {
     const cells = new Map<string, { count: number; stop: Stop }>();
     for (let i = 0; i < days; i += 1) {
       const from = new Date(today.from.getTime() - i * 24 * 60 * 60_000);
-      const rows = await this.location.dayPoints(userId, from, new Date(from.getTime() + 24 * 60 * 60_000));
+      const rows = await this.dayRows(userId, from, new Date(from.getTime() + 24 * 60 * 60_000));
       if (rows.length === 0) continue;
       const journey = buildJourney(rows.map((r) => ({ latitude: r.latitude, longitude: r.longitude, accuracy: r.accuracy, measuredAt: r.measured_at })));
       totalDistanceM += journey.totalDistanceM;
@@ -129,6 +129,17 @@ export class JourneyService {
       }),
     );
     return { days, totalDistanceM: Math.round(totalDistanceM), stopCount, topPlaces: topPlaces.filter((p) => p.name), spots };
+  }
+
+  /**
+   * 하루치 점: 원본 좌표 + 체류 구간. 원본이 없는 날(7일 지난 날)은 이동 구간 경로까지 (설계서 20장 Q6, 12-10)
+   */
+  private async dayRows(userId: string, from: Date, to: Date) {
+    const raw = await this.location.dayPoints(userId, from, to);
+    const summary = await this.location.daySummaryPoints(userId, from, to, raw.length === 0);
+    if (summary.length === 0) return raw;
+    // 같은 시각이면 체류 점을 앞에 (머문 곳이 끝난 뒤 출발 점이 이어지게)
+    return [...summary, ...raw].sort((a, b) => a.measured_at.getTime() - b.measured_at.getTime());
   }
 
   /** 이 사람이 나에게 이동 경로를 공개했는지 (친구이면서 경로 공유를 켠 경우만) */

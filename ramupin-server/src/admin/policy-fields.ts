@@ -107,6 +107,15 @@ export const POLICY_FIELDS: PolicyField[] = [
   { key: 'sosRecipientLimit', label: 'SOS 수신인 수', help: '', group: '제한', type: 'count', min: 0, max: 200 },
   { key: 'photoStorageMb', label: '사진 공유 용량', help: '0 이면 사용할 수 없습니다.', group: '제한', type: 'megabytes', min: 0, max: 102400 },
   {
+    key: 'rawLocationRetentionDays',
+    label: '원본 좌표 보관 기간',
+    help: '받은 위치 좌표 원본을 이 기간만 두고 매일 지웁니다 (12-10 대표 결정 7일). 지우기 전에 머문 곳·이동 경로로 요약해 두므로 동선은 아래 위치 기록 보관 기간만큼 볼 수 있습니다. 지운 원본은 되살릴 수 없습니다.',
+    group: '제한',
+    type: 'days',
+    min: 1,
+    max: 365,
+  },
+  {
     key: 'locationRetentionDays',
     label: '위치 기록 보관 기간',
     help: '이동 경로와 머문 곳을 이 기간만 보관하고 지난 것은 매일 지웁니다. 지운 기록은 되살릴 수 없습니다. SOS·안심존 드나든 기록은 따로 남습니다.',

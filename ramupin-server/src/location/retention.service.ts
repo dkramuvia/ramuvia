@@ -3,7 +3,9 @@ import { sql } from 'kysely';
 
 import { env } from '../config/env.js';
 import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
+import { encryptLocation, encryptValue, readCoords } from '../common/location-crypto.js';
 import { LOCATION_DB, type LocationDb } from './location.service.js';
+import { compactRaw } from './raw-compaction.js';
 
 /**
  * 위치 이력 보관·파기 배치 (WBS 4.3, 위치정보법).
@@ -12,8 +14,10 @@ import { LOCATION_DB, type LocationDb } from './location.service.js';
  *   1. **다음 달 파티션을 미리 만듭니다.** 없으면 달이 바뀌는 순간 위치 저장이 통째로 실패합니다
  *   2. **보관 기간이 지난 달을 통째로 버립니다.** 행을 하나씩 지우지 않고 파티션을 DROP 하므로
  *      몇 억 건이어도 순식간이고 DB 에 부담이 없습니다 (모든 사람 공통 상한, LOCATION_KEEP_MONTHS)
- *   3. **등급별 보관 일수가 지난 기록을 사람별로 지웁니다** (locationRetentionDays, 10-26 대표님:
- *      베이직 7일 · 플래티넘 15일 · 트리니티 30일). LOCATION_PLAN_RETENTION=true 일 때만
+ *   3. **등급별 보관 일수가 지난 기록을 사람별로 지웁니다** (등급 정책, 관리자 화면에서 바꿈)
+ *      - rawLocationRetentionDays: 원본 좌표 (12-10 대표 결정 7일). 지우기 전에 머문 곳·이동 구간으로 요약합니다
+ *      - locationRetentionDays: 머문 곳·이동 구간 = 동선 보기 기간 (10-26 대표님: 베이직 7일 · 플래티넘 15일 · 트리니티 30일)
+ *      정책에 값이 없으면 그 기록은 지우지 않습니다
  *
  * **파기하지 않는 것**
  *   - `location_access_logs` (위치정보 이용·제공 사실 확인자료). 위치정보법상 **보관 의무**가
@@ -27,10 +31,10 @@ const INTERVAL_MS = 24 * 60 * 60_000;
 const FIRST_RUN_DELAY_MS = 60_000;
 /** 사람별로 지울 때 한 번에 묶는 인원. 한 문장이 너무 오래 잠그지 않게 나눕니다 */
 const USER_BATCH = 500;
-/** 체류·이동 구간 보관 일수 (설계서 12.4 제안) */
+/** 체류·이동 구간 보관 상한 (설계서 12.4). 등급 정책 값이 없는 사람에게 씁니다 */
 export const STAY_TRIP_KEEP_DAYS = 30;
-/** 원본 좌표 보관 일수 (설계서 12.4 제안, 20장 Q6 12-10 대표 확정). 위치정보 확인자료(6개월)와는 별개입니다 */
-export const RAW_KEEP_DAYS = 7;
+/** 원본을 요약할 때 한 사람 몫을 한 번에 읽는 최대 개수 (메모리 보호) */
+const COMPACT_MAX_POINTS = 50_000;
 
 @Injectable()
 export class RetentionService implements OnModuleInit, OnApplicationShutdown {
@@ -48,7 +52,7 @@ export class RetentionService implements OnModuleInit, OnApplicationShutdown {
     this.timer = setInterval(() => void this.run(), INTERVAL_MS);
     const keep = env.LOCATION_KEEP_MONTHS;
     this.logger.log(keep > 0 ? `위치 보관 배치 시작 (보관 ${keep}개월)` : '위치 보관 배치 시작 (파기 꺼짐, 파티션만 준비)');
-    this.logger.log(env.LOCATION_PLAN_RETENTION ? '등급별 위치 보관 켜짐 (locationRetentionDays)' : '등급별 위치 보관 꺼짐');
+    this.logger.log(keep > 0 ? '등급별 위치 보관 켜짐 (등급 정책 rawLocationRetentionDays·locationRetentionDays)' : '등급별 위치 보관 꺼짐 (개발 환경)');
   }
 
   onApplicationShutdown() {
@@ -61,8 +65,9 @@ export class RetentionService implements OnModuleInit, OnApplicationShutdown {
     try {
       await this.ensurePartitions();
       const dropped = await this.dropExpired();
-      const deleted = env.LOCATION_PLAN_RETENTION ? await this.deleteByPlan() : 0;
-      await this.deleteOldStaysTrips();
+      // 파기를 끈 개발 환경(LOCATION_KEEP_MONTHS=0)에서는 등급별 삭제도 하지 않습니다. 실서버는 등급 정책 값으로만 정합니다
+      const deleted = env.LOCATION_KEEP_MONTHS > 0 ? await this.deleteByPlan() : 0;
+      if (env.LOCATION_KEEP_MONTHS > 0) await this.deleteOldStaysTrips();
       return { dropped, deleted };
     } catch (error) {
       // 하루에 한 번이라 다음 차례까지 시간이 있습니다. 죽지 않고 로그만 남깁니다
@@ -91,51 +96,135 @@ export class RetentionService implements OnModuleInit, OnApplicationShutdown {
    * 지우지 않는 것: 이용·제공 사실 확인자료(location_access_logs), SOS 기록·안심존 드나든 기록(본 DB)
    */
   async deleteByPlan(): Promise<number> {
-    const rows = await sql<{ id: string; days: number }>`
+    const rows = await sql<{ id: string; days: number | null; raw_days: number | null }>`
       SELECT u.id,
-             COALESCE((o.policy ->> 'locationRetentionDays')::int, (p.policy ->> 'locationRetentionDays')::int) AS days
+             COALESCE((o.policy ->> 'locationRetentionDays')::int, (p.policy ->> 'locationRetentionDays')::int) AS days,
+             COALESCE((o.policy ->> 'rawLocationRetentionDays')::int, (p.policy ->> 'rawLocationRetentionDays')::int) AS raw_days
       FROM member.users u
       JOIN config.plan_policies p ON p.plan = u.plan
       LEFT JOIN config.user_policy_overrides o ON o.user_id = u.id
       WHERE COALESCE(o.policy ? 'locationRetentionDays', false) OR p.policy ? 'locationRetentionDays'
+         OR COALESCE(o.policy ? 'rawLocationRetentionDays', false) OR p.policy ? 'rawLocationRetentionDays'
     `.execute(this.mainDb);
 
-    // 같은 일수끼리 묶어 한 문장으로 지웁니다
-    const byDays = new Map<number, string[]>();
+    const valid = (n: number | null) => (n != null && Number.isInteger(n) && n >= 1 ? n : null);
+    // 같은 (동선 일수, 원본 일수) 끼리 묶어 한 문장으로 지웁니다
+    const groups = new Map<string, { days: number | null; rawDays: number | null; ids: string[] }>();
     for (const row of rows.rows) {
-      if (!Number.isInteger(row.days) || row.days < 1) continue;
-      byDays.set(row.days, [...(byDays.get(row.days) ?? []), row.id]);
+      const days = valid(row.days);
+      // 원본은 동선 기간보다 오래 둘 까닭이 없습니다
+      const rawDays = valid(row.raw_days) != null && days != null ? Math.min(valid(row.raw_days)!, days) : (valid(row.raw_days) ?? days);
+      if (days == null && rawDays == null) continue;
+      const key = `${days}|${rawDays}`;
+      const g = groups.get(key) ?? { days, rawDays, ids: [] };
+      g.ids.push(row.id);
+      groups.set(key, g);
     }
 
     let deleted = 0;
-    for (const [days, ids] of byDays) {
+    let compacted = 0;
+    for (const { days, rawDays, ids } of groups.values()) {
       for (let i = 0; i < ids.length; i += USER_BATCH) {
         const batch = ids.slice(i, i + USER_BATCH);
-        // 원본 좌표는 등급과 상관없이 최대 7일 (설계서 12.4, 20장 Q6 — 12-10 대표 결정).
-        // 그보다 오래된 날의 동선은 체류·이동 구간(아래, 등급 일수만큼)으로 보여 줍니다
-        const points = await sql`
-          DELETE FROM location.location_points
-          WHERE user_id = ANY(${batch}::uuid[])
-            AND measured_at < now() - make_interval(days => ${Math.min(days, RAW_KEEP_DAYS)})
-        `.execute(this.db);
-        // 아직 머무는(이동하는) 중인 것(ended_at 없음)은 지금 상태라 남깁니다
-        const stays = await sql`
-          DELETE FROM location.stays
-          WHERE user_id = ANY(${batch}::uuid[])
-            AND ended_at IS NOT NULL
-            AND ended_at < now() - make_interval(days => ${days})
-        `.execute(this.db);
-        const trips = await sql`
-          DELETE FROM location.trips
-          WHERE user_id = ANY(${batch}::uuid[])
-            AND ended_at IS NOT NULL
-            AND ended_at < now() - make_interval(days => ${days})
-        `.execute(this.db);
-        deleted += Number(points.numAffectedRows ?? 0) + Number(stays.numAffectedRows ?? 0) + Number(trips.numAffectedRows ?? 0);
+        if (rawDays != null) {
+          // 동선 기간 안에 있는 지울 원본은 먼저 머문 곳·이동 구간으로 요약합니다 (지난 동선이 사라지지 않게)
+          if (days != null && days > rawDays) {
+            for (const id of batch) compacted += await this.compactUser(id, days, rawDays);
+          }
+          const points = await sql`
+            DELETE FROM location.location_points
+            WHERE user_id = ANY(${batch}::uuid[])
+              AND measured_at < now() - make_interval(days => ${rawDays})
+          `.execute(this.db);
+          deleted += Number(points.numAffectedRows ?? 0);
+        }
+        if (days != null) {
+          // 아직 머무는(이동하는) 중인 것(ended_at 없음)은 지금 상태라 남깁니다
+          const stays = await sql`
+            DELETE FROM location.stays
+            WHERE user_id = ANY(${batch}::uuid[])
+              AND ended_at IS NOT NULL
+              AND ended_at < now() - make_interval(days => ${days})
+          `.execute(this.db);
+          const trips = await sql`
+            DELETE FROM location.trips
+            WHERE user_id = ANY(${batch}::uuid[])
+              AND ended_at IS NOT NULL
+              AND ended_at < now() - make_interval(days => ${days})
+          `.execute(this.db);
+          deleted += Number(stays.numAffectedRows ?? 0) + Number(trips.numAffectedRows ?? 0);
+        }
       }
     }
+    if (compacted > 0) this.logger.log(`지울 원본 좌표를 머문 곳·이동 구간 ${compacted}건으로 요약했습니다`);
     if (deleted > 0) this.logger.warn(`등급별 보관 기간이 지난 위치 ${deleted}건을 지웠습니다`);
     return deleted;
+  }
+
+  /**
+   * 한 사람의 '곧 지울 원본' (동선 기간 안, 원본 기간 밖)을 머문 곳·이동 구간으로 저장합니다.
+   * 같은 시간대에 이미 머문 곳·이동 구간이 있으면(새 엔진이 만든 것, 앞서 요약한 것) 넣지 않습니다. 만든 개수를 돌려줍니다
+   */
+  async compactUser(userId: string, days: number, rawDays: number, now = Date.now()): Promise<number> {
+    const from = new Date(now - days * 86_400_000);
+    const to = new Date(now - rawDays * 86_400_000);
+    const rows = await this.db
+      .selectFrom('location.location_points')
+      .select(['latitude_enc', 'longitude_enc', 'accuracy', 'measured_at'])
+      .where('user_id', '=', userId)
+      .where('measured_at', '>=', from)
+      .where('measured_at', '<', to)
+      .orderBy('measured_at')
+      .limit(COMPACT_MAX_POINTS)
+      .execute();
+    if (rows.length === 0) return 0;
+    const { stays, trips } = compactRaw(
+      rows.map((r) => ({ ...readCoords(r.latitude_enc, r.longitude_enc), accuracy: r.accuracy, measuredAt: r.measured_at })),
+    );
+
+    const overlaps = async (table: 'location.stays' | 'location.trips', start: Date, end: Date) =>
+      !!(await this.db
+        .selectFrom(table)
+        .select('id')
+        .where('user_id', '=', userId)
+        .where('started_at', '<=', end)
+        .where((eb) => eb.or([eb('ended_at', 'is', null), eb('ended_at', '>=', start)]))
+        .executeTakeFirst());
+
+    let made = 0;
+    for (const st of stays) {
+      if (await overlaps('location.stays', st.startedAt, st.endedAt)) continue;
+      await this.db
+        .insertInto('location.stays')
+        .values({
+          user_id: userId,
+          latitude_enc: encryptValue(st.latitude),
+          longitude_enc: encryptValue(st.longitude),
+          radius_m: 50,
+          started_at: st.startedAt,
+          ended_at: st.endedAt,
+        })
+        .execute();
+      made += 1;
+    }
+    for (const t of trips) {
+      if (await overlaps('location.trips', t.startedAt, t.endedAt)) continue;
+      await this.db
+        .insertInto('location.trips')
+        .values({
+          user_id: userId,
+          started_at: t.startedAt,
+          ended_at: t.endedAt,
+          path_enc: encryptLocation({ p: t.path, m: {} }),
+          point_count: t.path.length,
+          raw_count: t.rawCount,
+          distance_m: t.distanceM,
+          mode: null,
+        })
+        .execute();
+      made += 1;
+    }
+    return made;
   }
 
   /**

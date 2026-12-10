@@ -54,6 +54,16 @@ class EngineStore(context: Context) {
     get() = prefs.getString("notifBody", null) ?: "친구에게 위치를 알리고 있어요"
     set(v) = prefs.edit().putString("notifBody", v).apply()
 
+  /** 등록된 집 Wi-Fi (설계서 20장 Q8). 폰에만 저장합니다 */
+  var homeWifi: HomeWifi?
+    get() = prefs.getString("homeWifi", null)?.let { runCatching { HomeWifi.fromJson(org.json.JSONObject(it)) }.getOrNull() }
+    set(v) = prefs.edit().apply { if (v == null) remove("homeWifi") else putString("homeWifi", v.toJson().toString()) }.apply()
+
+  /** 친구가 실시간으로 보고 있을 때 알림 문구 (설계서 20장 Q4) */
+  var notificationLiveBody: String
+    get() = prefs.getString("notifLiveBody", null) ?: "친구가 지금 내 위치를 실시간으로 보고 있어요"
+    set(v) = prefs.edit().putString("notifLiveBody", v).apply()
+
   var coreState: JSONObject?
     get() = prefs.getString("core", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     set(v) = prefs.edit().putString("core", v?.toString()).apply()

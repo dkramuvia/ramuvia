@@ -45,6 +45,7 @@ import type { Friend, LatLng } from '@/types/models';
 import { showToast } from '@/utils/toast';
 import { useWatchFriends } from '@/features/location/useWatchFriends';
 import { useGlide } from '@/features/map/useGlide';
+import { useViewers } from '@/features/location/viewers';
 import { useGeofences, useHideMode, useSaveHideMode } from '@/features/settings/queries';
 import { describePlace } from '@/features/location/address';
 import { useLongHold } from '@/features/map/useLongHold';
@@ -235,6 +236,15 @@ export default function MapScreen() {
   const { data: hideMode } = useHideMode();
   const saveHideMode = useSaveHideMode();
   const hiding = isHideModeActive(hideMode);
+  // 지금 내 위치를 실시간으로 보는 친구 (설계서 20장 Q4, 12-10 대표 결정 '보는 중 표시')
+  const viewerIds = useViewers();
+  const viewerNames = viewerIds.map((id) => friends.find((f) => f.id === id)?.nickname).filter((n): n is string => !!n);
+  const watchedBy =
+    viewerNames.length === 0
+      ? null
+      : viewerNames.length === 1
+        ? t('map.watchedByOne', { name: viewerNames[0] })
+        : t('map.watchedByMany', { name: viewerNames[0], count: viewerNames.length - 1 });
 
   // 지도를 보는 동안 화면이 꺼지지 않게 합니다 (대표 리포트 2). 다른 탭으로 가면 풉니다
   useEffect(() => {
@@ -673,7 +683,7 @@ export default function MapScreen() {
         onVisibleDelta={setVisibleDelta}
         onVisibleArea={setVisibleArea}
         padding={{
-          top: insets.top + TOP_ROW_HEIGHT + (hiding ? 40 : 0),
+          top: insets.top + TOP_ROW_HEIGHT + (hiding ? 40 : 0) + (watchedBy ? 40 : 0),
           right: 0,
           bottom: (sheetIndex === 0 ? SHEET_COLLAPSED : SHEET_HEIGHT) + SHEET_GAP + navHeight,
           left: 0,
@@ -783,6 +793,15 @@ export default function MapScreen() {
                 {t('map.hidingOff')}
               </AppText>
             </Pressable>
+          </View>
+        ) : null}
+
+        {watchedBy ? (
+          <View style={overlayStyles.hideBar}>
+            <Ionicons name="eye-outline" size={16} color={overlay.pillText} />
+            <AppText variant="label2Bold" color={overlay.pillText}>
+              {watchedBy}
+            </AppText>
           </View>
         ) : null}
 

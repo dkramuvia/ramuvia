@@ -51,6 +51,7 @@ export function syncEngine(force = false): Promise<boolean> {
         appVersion: `${Constants.expoConfig?.version ?? ''} (${Constants.expoConfig?.android?.versionCode ?? ''})`,
         notificationTitle: i18n.t('locationService.title'),
         notificationBody: i18n.t('locationService.body'),
+        notificationLiveBody: i18n.t('locationService.liveBody'),
       };
       if (!due) {
         engine.engineConfigure(base);

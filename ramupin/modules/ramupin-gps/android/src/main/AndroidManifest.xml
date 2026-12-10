@@ -3,6 +3,9 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- 집 Wi-Fi (설계서 20장 Q8): 연결된 공유기 확인 -->
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
   <application>
     <!-- 활동 인식 결과를 받는 곳. 앱이 꺼져 있어도 안드로이드가 깨웁니다 (WBS 2.3) -->

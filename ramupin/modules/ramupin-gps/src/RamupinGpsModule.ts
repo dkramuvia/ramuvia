@@ -28,7 +28,17 @@ declare class RamupinGpsModule extends NativeModule<{ onEngineStatus: (status: E
     appVersion?: string;
     notificationTitle?: string;
     notificationBody?: string;
+    /** 친구가 실시간으로 보는 중일 때 알림 문구 */
+    notificationLiveBody?: string;
   }): boolean;
+  /** 지금 연결된 Wi-Fi (못 읽으면 null) */
+  engineWifiInfo(): { ssid: string | null; bssid: string | null } | null;
+  /** 등록된 집 Wi-Fi */
+  engineHomeWifi(): { ssid: string | null; bssids: string[]; latitude: number; longitude: number; accuracy: number } | null;
+  /** 집 Wi-Fi 등록(add=true 면 같은 집 공유기 추가)·삭제(null) */
+  engineSetHomeWifi(
+    config: { ssid: string | null; bssid: string; latitude?: number; longitude?: number; accuracy?: number; add?: boolean } | null,
+  ): boolean;
   engineStart(): boolean;
   engineStop(sendOff: boolean): boolean;
   engineSetPaused(paused: boolean): boolean;

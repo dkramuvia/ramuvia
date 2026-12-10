@@ -97,6 +97,16 @@ class EngineCore(private val host: EngineHost) {
 
   private var lowBatterySent = false
 
+  /**
+   * 집 Wi-Fi (설계서 6장 "등록된 집 Wi-Fi 연결 시 '집에 있음' 확정", 20장 Q8 — 12-10 대표 결정 1차 포함).
+   * homeFix = 등록할 때 잰 집 위치. 연결돼 있는 동안은 집에 있는 것으로 보고 걷기·지오펜스 같은 약한 신호로 GPS 를 켜지 않습니다.
+   * 연결이 끊기면 집을 나선 것일 수 있어 바로 이동 확인을 합니다
+   */
+  var homeFix: Fix? = null
+    private set
+  var onHomeWifi = false
+    private set
+
   /** 지표 (설계서 17.1). 생존 신호에 실어 보내고 비웁니다 */
   val stats = HashMap<String, Long>()
 
@@ -180,7 +190,7 @@ class EngineCore(private val host: EngineHost) {
       EngineState.MOTION_CHECK -> if (good) onMotionCheckFix(fix)
       EngineState.MOVING -> onMovingFix(fix, good)
       EngineState.STOP_CHECK -> if (good) onStopCheckFix(fix)
-      EngineState.STATIONARY -> if (good && anchor == null) {
+      EngineState.STATIONARY -> if (good && anchor == null && !onHomeWifi) {
         // 정지 지점이 아직 없음 (켜자마자 좌표를 못 받았던 경우)
         anchor = fix
         host.setGeofence(fix, p.stationaryGeofenceRadiusM)
@@ -195,6 +205,8 @@ class EngineCore(private val host: EngineHost) {
 
   fun onGeofenceExit() {
     if (state != EngineState.STATIONARY) return
+    // 집 Wi-Fi 에 붙어 있으면 실내 좌표가 흔들려 생긴 이탈입니다
+    if (onHomeWifi) return log("지오펜스 이탈 — 집 Wi-Fi 연결 중이라 건너뜀")
     log("지오펜스 이탈")
     startMotionCheck(Trigger.GEOFENCE)
   }
@@ -205,7 +217,10 @@ class EngineCore(private val host: EngineHost) {
     activityHint = activity
     activityAt = host.now()
     when (state) {
-      EngineState.STATIONARY -> when (activity) {
+      EngineState.STATIONARY -> if (onHomeWifi) {
+        // 집 Wi-Fi 연결 중: 집 안에서 움직이는 것. 나가면 Wi-Fi 가 끊기면서 이동 확인을 합니다
+        if (activity != Motion.STATIONARY) log("${activity.name} 감지 — 집 Wi-Fi 연결 중이라 건너뜀")
+      } else when (activity) {
         Motion.VEHICLE -> startMotionCheck(Trigger.VEHICLE)
         Motion.CYCLING -> startMotionCheck(Trigger.BICYCLE)
         Motion.WALKING, Motion.RUNNING ->
@@ -220,6 +235,50 @@ class EngineCore(private val host: EngineHost) {
         else updateMode(lastValid)
       }
       else -> Unit
+    }
+    host.changed()
+  }
+
+  /**
+   * 집 Wi-Fi 연결 상태가 바뀜 (서비스가 Wi-Fi 연결·끊김마다 부름). home = 등록된 집 (없으면 null)
+   */
+  fun onWifi(connectedHome: Boolean, home: Fix?) {
+    homeFix = home
+    val was = onHomeWifi
+    onHomeWifi = connectedHome && home != null
+    if (state == EngineState.OFF || was == onHomeWifi) return
+    val h = home
+    if (onHomeWifi && h != null) {
+      val atHome = h.copy(time = host.now(), speed = null, bearing = null, provider = "wifi")
+      log("집 Wi-Fi 연결")
+      when (state) {
+        // 이동 중·정지 확인 중에 집 Wi-Fi 가 잡힘 → 집 도착 확정
+        EngineState.MOVING, EngineState.STOP_CHECK -> {
+          host.enqueuePoint(atHome, "ARRIVE", true)
+          bump("arrives")
+          bump("transitions")
+          stopCenter = null
+          log("집 도착 (Wi-Fi)")
+          enterStationary(atHome, fromStop = true)
+        }
+        EngineState.MOTION_CHECK -> {
+          host.cancel(EngineTimer.MOTION_TIMEOUT)
+          host.cancel(EngineTimer.MOTION_RETRY)
+          enterStationary(atHome, fromStop = trigger == Trigger.START)
+        }
+        EngineState.STATIONARY -> {
+          // 다른 곳을 정지 지점으로 잡고 있었으면(실내 오차) 집으로 바로잡습니다
+          val a = anchor
+          if (a == null || Geo.distanceM(a, atHome) > p.stationaryGeofenceRadiusM) {
+            if (a != null) host.enqueuePoint(atHome, "ARRIVE", true)
+            enterStationary(atHome, fromStop = a != null)
+          }
+        }
+        EngineState.OFF -> Unit
+      }
+    } else if (!onHomeWifi) {
+      log("집 Wi-Fi 끊김")
+      if (state == EngineState.STATIONARY) startMotionCheck(Trigger.WIFI)
     }
     host.changed()
   }
@@ -263,7 +322,7 @@ class EngineCore(private val host: EngineHost) {
     if (d >= 30 && prevD != null && prevD >= 30 && d > prevD) reasons.add("B")
     checkPrevDist = if (d >= 30) d else null
     // C. 지오펜스 이탈로 시작했고 좌표도 반경 밖
-    if (trigger == Trigger.GEOFENCE && d > p.stationaryGeofenceRadiusM) reasons.add("C")
+    if ((trigger == Trigger.GEOFENCE || trigger == Trigger.WIFI) && d > p.stationaryGeofenceRadiusM) reasons.add("C")
     // D. 차량(최근 활동 인식) + 속도 3m/s 이상
     if (activityHint == Motion.VEHICLE && host.now() - activityAt < 5 * 60_000 && (fix.speed ?: 0.0) >= 3.0) reasons.add("D")
     if (reasons.isNotEmpty()) toMoving(fix, "조건 ${reasons.joinToString("")}, ${d.toInt()}m")

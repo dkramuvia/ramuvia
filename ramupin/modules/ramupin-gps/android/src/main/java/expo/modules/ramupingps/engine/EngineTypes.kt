@@ -25,6 +25,8 @@ enum class Mode { WALK, BIKE, VEHICLE_LOW, VEHICLE_HIGH }
 /** 이동 확인을 시작한 신호 (설계서 부록 3.1) */
 enum class Trigger(val strong: Boolean) {
   GEOFENCE(true),
+  /** 집 Wi-Fi 끊김 (설계서 20장 Q8) */
+  WIFI(true),
   VEHICLE(true),
   BICYCLE(true),
   WALK(false),

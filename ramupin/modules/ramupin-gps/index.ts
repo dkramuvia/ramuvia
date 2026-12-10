@@ -58,6 +58,12 @@ type EngineNative = {
   engineChecks(): Promise<EngineChecks>;
   engineResolveAccuracy(): Promise<boolean>;
   engineOpenSettings(kind: EngineSettingsKind): boolean;
+  /** 집 Wi-Fi (설계서 20장 Q8) */
+  engineWifiInfo(): { ssid: string | null; bssid: string | null } | null;
+  engineHomeWifi(): { ssid: string | null; bssids: string[]; latitude: number; longitude: number; accuracy: number } | null;
+  engineSetHomeWifi(
+    config: { ssid: string | null; bssid: string; latitude?: number; longitude?: number; accuracy?: number; add?: boolean } | null,
+  ): boolean;
   addListener(event: 'onEngineStatus', listener: (status: EngineStatus) => void): { remove(): void };
 };
 

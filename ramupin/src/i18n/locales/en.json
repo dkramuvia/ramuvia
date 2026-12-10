@@ -78,7 +78,9 @@
     "statusLowAccuracy": "Low accuracy",
     "statusLive": "Live",
     "statusRecent": "Last known",
-    "statusAgo": "{{text}} · {{ago}}"
+    "statusAgo": "{{text}} · {{ago}}",
+    "watchedByOne": "{{name}} is viewing your location",
+    "watchedByMany": "{{name}} and {{count}} others are viewing your location"
   },
   "streetView": {
     "openInNaver": "View in Naver Map",
@@ -1297,7 +1299,8 @@
     "privacyCenter": "Privacy Center",
     "soloMode": "Solo Safety Mode",
     "locationCheck": "Location Check",
-    "locationLog": "Location Engine Log"
+    "locationLog": "Location Engine Log",
+    "homeWifi": "Home Wi-Fi"
   },
   "locationSettings": {
     "background": "Share location even when app is closed",
@@ -1630,7 +1633,8 @@
   },
   "locationService": {
     "title": "RamuPin is checking your location",
-    "body": "Used to share your location with your guardians. You can turn this off in Settings."
+    "body": "Used to share your location with your guardians. You can turn this off in Settings.",
+    "liveBody": "A friend is viewing your location live right now"
   },
   "locationCheck": {
     "open": "Location Check",
@@ -1709,5 +1713,28 @@
     "share": "Share",
     "clear": "Clear",
     "empty": "No entries."
+  },
+  "homeWifi": {
+    "unavailable": "Home Wi-Fi isn't available on this device.",
+    "description": "Register your home Wi-Fi. While you're connected to it, you're confirmed as at home, so your location stays steady and battery is saved. Wi-Fi details stay on this phone and are never sent to the server.",
+    "registeredTitle": "Registered home Wi-Fi",
+    "none": "Not registered yet.",
+    "noName": "Unnamed Wi-Fi",
+    "atHome": "At home now",
+    "routerCount": "{{count}} router(s)",
+    "currentTitle": "Connected Wi-Fi",
+    "notConnected": "Not connected",
+    "notConnectedHint": "Connect to your home Wi-Fi and open this again. Without location permission the Wi-Fi name can't be read.",
+    "register": "Register this Wi-Fi as home",
+    "replace": "Use this Wi-Fi as home instead",
+    "addSameHome": "Add as another router at home",
+    "registered": "Home Wi-Fi registered",
+    "added": "Added as a home router",
+    "poorAccuracy": "Location accuracy is {{meters}} m, so it wasn't registered. Try again near a window.",
+    "locationFailed": "Couldn't get your location. Please try again.",
+    "delete": "Remove",
+    "deleteTitle": "Remove home Wi-Fi?",
+    "deleteMessage": "Your home Wi-Fi will no longer be used to confirm you're at home.",
+    "open": "Home Wi-Fi"
   }
 }

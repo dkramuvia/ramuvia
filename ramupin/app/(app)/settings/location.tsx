@@ -156,7 +156,10 @@ export default function LocationSettingsScreen() {
       </View>
 
       {engineOn ? (
-        <Button label={t('locationCheck.open')} variant="primary" onPress={() => router.push('/settings/location-check')} />
+        <>
+          <Button label={t('locationCheck.open')} variant="primary" onPress={() => router.push('/settings/location-check')} />
+          <Button label={t('homeWifi.open')} variant="soft" onPress={() => router.push('/settings/home-wifi')} />
+        </>
       ) : null}
     </Screen>
   );

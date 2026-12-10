@@ -90,9 +90,15 @@ export function statusText(input: StatusInput): MovementStatus | null {
 }
 
 function movementText(input: StatusInput): MovementStatus | null {
-  const { contactState, lastContactAt, battery } = input;
+  const { contactState, lastContactAt, battery, updatedAt } = input;
   // 설계서 11장: 새 데이터가 없다는 이유로 '정지' 로 바꾸지 않고, 연락 상태로 알립니다
-  if (contactState === 'sharing_off') return { text: i18n.t('map.statusSharingOff'), kind: 'staying', outdated: true };
+  // 공유를 꺼도 마지막 위치는 보이므로(20장 Q3, 12-10 대표) 그 위치가 언제 것인지 붙입니다
+  if (contactState === 'sharing_off') {
+    const text = updatedAt
+      ? i18n.t('map.statusAgo', { text: i18n.t('map.statusSharingOff'), ago: formatRelativeTime(updatedAt) })
+      : i18n.t('map.statusSharingOff');
+    return { text, kind: 'staying', outdated: true };
+  }
   if (contactState === 'no_contact') {
     const text = battery != null ? i18n.t('map.statusNoContactBattery', { battery }) : i18n.t('map.statusNoContact');
     return { text, kind: 'staying', outdated: true };

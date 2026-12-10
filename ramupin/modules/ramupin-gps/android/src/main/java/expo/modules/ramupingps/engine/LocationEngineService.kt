@@ -15,6 +15,10 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -106,16 +110,7 @@ class LocationEngineService : Service(), EngineHost {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CHANNEL) == null) {
       nm.createNotificationChannel(NotificationChannel(CHANNEL, store.notificationTitle, NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
     }
-    val launch = packageManager.getLaunchIntentForPackage(packageName)
-    val content = launch?.let { PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
-    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
-    val notification = builder
-      .setSmallIcon(applicationInfo.icon)
-      .setContentTitle(store.notificationTitle)
-      .setContentText(store.notificationBody)
-      .setOngoing(true)
-      .setContentIntent(content)
-      .build()
+    val notification = buildNotification(false)
     return try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
       else startForeground(NOTIFICATION_ID, notification)
@@ -124,6 +119,33 @@ class LocationEngineService : Service(), EngineHost {
       store.appendLog("${time()} 포그라운드 시작 실패: ${e.javaClass.simpleName}")
       false
     }
+  }
+
+  /**
+   * 상단 고정 알림. 친구가 실시간으로 보는 중(LIVE)이면 그 사실을 적습니다
+   * (위치수집 설계서 16장, 20장 Q4 — 12-10 대표 결정 '보는 중 표시')
+   */
+  private fun buildNotification(watched: Boolean): Notification {
+    val launch = packageManager.getLaunchIntentForPackage(packageName)
+    val content = launch?.let { PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
+    return builder
+      .setSmallIcon(applicationInfo.icon)
+      .setContentTitle(store.notificationTitle)
+      .setContentText(if (watched) store.notificationLiveBody else store.notificationBody)
+      .setOngoing(true)
+      .setContentIntent(content)
+      .build()
+  }
+
+  /** 마지막으로 띄운 알림이 '보는 중' 이었는지. 바뀔 때만 다시 띄웁니다 */
+  private var shownWatched = false
+
+  private fun refreshNotification() {
+    val watched = core.liveActive && core.liveReason == "live"
+    if (watched == shownWatched) return
+    shownWatched = watched
+    runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(watched)) }
   }
 
   private fun init() {
@@ -150,6 +172,7 @@ class LocationEngineService : Service(), EngineHost {
       core.enable()
     }
     subscribeActivity()
+    watchWifi()
     scheduleHeartbeat()
     checkPermission()
     refreshConfigIfDue()
@@ -197,6 +220,7 @@ class LocationEngineService : Service(), EngineHost {
         cachedParams = store.params
         flushNow()
       }
+      ACTION_WIFI -> checkWifi()
     }
   }
 
@@ -218,8 +242,45 @@ class LocationEngineService : Service(), EngineHost {
     }
   }
 
+  // ───────────────────────── 집 Wi-Fi (설계서 20장 Q8) ─────────────────────────
+
+  private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+  /** 끊김은 잠깐 흔들릴 수 있어 이만큼 지나도 끊겨 있을 때만 '집을 나섬' 으로 봅니다 */
+  private val wifiLostDelayMs = 45_000L
+  private val wifiLostCheck = Runnable { checkWifi() }
+
+  private fun watchWifi() {
+    if (wifiCallback != null) return
+    val cm = getSystemService(ConnectivityManager::class.java) ?: return
+    val cb = object : ConnectivityManager.NetworkCallback(
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) FLAG_INCLUDE_LOCATION_INFO else 0,
+    ) {
+      override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+        handler.post { checkWifi(caps) }
+      }
+      override fun onLost(network: Network) {
+        handler.removeCallbacks(wifiLostCheck)
+        handler.postDelayed(wifiLostCheck, wifiLostDelayMs)
+      }
+    }
+    val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+    runCatching { cm.registerNetworkCallback(request, cb) }
+      .onSuccess { wifiCallback = cb }
+      .onFailure { log("Wi-Fi 감시 실패: ${it.javaClass.simpleName}") }
+    checkWifi()
+  }
+
+  private fun checkWifi(caps: NetworkCapabilities? = null) {
+    val home = store.homeWifi
+    val now = if (home != null) WifiReader.current(this, caps) else null
+    val connected = home?.matches(now) == true
+    if (connected) handler.removeCallbacks(wifiLostCheck)
+    core.onWifi(connected, home?.toFix(now()))
+  }
+
   override fun onDestroy() {
     if (instance === this) instance = null
+    wifiCallback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
     runCatching { fused.removeLocationUpdates(callback) }
     batteryReceiver?.let { runCatching { unregisterReceiver(it) } }
     wakeLock?.let { if (it.isHeld) it.release() }
@@ -374,6 +435,7 @@ class LocationEngineService : Service(), EngineHost {
 
   override fun changed() {
     store.coreState = core.toJson()
+    refreshNotification()
     notifyListener()
   }
 
@@ -547,6 +609,8 @@ class LocationEngineService : Service(), EngineHost {
     const val ACTION_LIVE = "ramupin.engine.LIVE"
     const val ACTION_LIVE_STOP = "ramupin.engine.LIVE_STOP"
     const val ACTION_FLUSH = "ramupin.engine.FLUSH"
+    /** 집 Wi-Fi 를 등록·삭제함 → 다시 확인 */
+    const val ACTION_WIFI = "ramupin.engine.WIFI"
 
     const val EXTRA_SEND_OFF = "sendOff"
     const val EXTRA_TYPES = "types"
@@ -606,6 +670,7 @@ class LocationEngineService : Service(), EngineHost {
         .put("lastUploadError", store.lastUploadError ?: JSONObject.NULL)
         .put("tokenRejected", store.tokenRejected)
         .put("hasToken", !store.token.isNullOrEmpty())
+        .put("atHome", c?.onHomeWifi ?: false)
     }
 
     private fun time(): String = SimpleDateFormat("MM-dd HH:mm:ss", Locale.KOREA).format(Date())

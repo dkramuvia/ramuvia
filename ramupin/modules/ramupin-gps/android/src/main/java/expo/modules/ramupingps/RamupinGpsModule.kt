@@ -24,6 +24,8 @@ import com.google.android.gms.location.LocationSettingsRequest
 import com.google.android.gms.location.Priority
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.ramupingps.engine.HomeWifi
+import expo.modules.ramupingps.engine.WifiReader
 import expo.modules.ramupingps.engine.EngineQueue
 import expo.modules.ramupingps.engine.EngineStore
 import expo.modules.ramupingps.engine.LocationEngineService
@@ -82,7 +84,43 @@ class RamupinGpsModule : Module() {
       (config["appVersion"] as? String)?.let { store.appVersion = it }
       (config["notificationTitle"] as? String)?.let { store.notificationTitle = it }
       (config["notificationBody"] as? String)?.let { store.notificationBody = it }
+      (config["notificationLiveBody"] as? String)?.let { store.notificationLiveBody = it }
       LocationEngineService.instance?.let { LocationEngineService.deliver(context, Intent(LocationEngineService.ACTION_FLUSH)) }
+      true
+    }
+
+    /** 지금 연결된 Wi-Fi (집 Wi-Fi 등록 화면). 연결이 없거나 권한이 없어 못 읽으면 null */
+    Function("engineWifiInfo") {
+      val now = WifiReader.current(context) ?: return@Function null
+      mapOf("ssid" to now.ssid, "bssid" to now.bssid)
+    }
+
+    /** 등록된 집 Wi-Fi. 없으면 null */
+    Function("engineHomeWifi") {
+      val h = EngineStore(context).homeWifi ?: return@Function null
+      mapOf("ssid" to h.ssid, "bssids" to h.bssids, "latitude" to h.lat, "longitude" to h.lng, "accuracy" to h.accuracy)
+    }
+
+    /**
+     * 집 Wi-Fi 등록·추가·삭제 (설계서 20장 Q8). config 가 null 이면 삭제.
+     * { ssid, bssid, latitude, longitude, accuracy, add } — add=true 면 기존 집에 BSSID 만 더합니다 (같은 집 다른 공유기)
+     */
+    Function("engineSetHomeWifi") { config: Map<String, Any?>? ->
+      val store = EngineStore(context)
+      if (config == null) {
+        store.homeWifi = null
+      } else {
+        val bssid = (config["bssid"] as? String)?.lowercase() ?: return@Function false
+        val prev = store.homeWifi
+        store.homeWifi = if (config["add"] == true && prev != null) {
+          prev.copy(bssids = (prev.bssids + bssid).distinct().takeLast(8))
+        } else {
+          val lat = (config["latitude"] as? Number)?.toDouble() ?: return@Function false
+          val lng = (config["longitude"] as? Number)?.toDouble() ?: return@Function false
+          HomeWifi(config["ssid"] as? String, listOf(bssid), lat, lng, ((config["accuracy"] as? Number)?.toDouble() ?: 30.0).coerceIn(10.0, 50.0))
+        }
+      }
+      LocationEngineService.instance?.let { LocationEngineService.deliver(context, Intent(LocationEngineService.ACTION_WIFI)) }
       true
     }
 

@@ -59,6 +59,8 @@ export interface EngineStatus {
   lastUploadError: string | null;
   tokenRejected: boolean;
   hasToken: boolean;
+  /** 등록한 집 Wi-Fi 에 연결돼 있음 (설계서 20장 Q8) */
+  atHome?: boolean;
 }
 
 /** 위치 상태 점검 (설계서 15장) */

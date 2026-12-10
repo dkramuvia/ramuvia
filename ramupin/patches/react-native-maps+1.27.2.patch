@@ -48,7 +48,7 @@ index f9d6ec0..aa0af31 100644
      public void setCoordinate(MapMarker view, ReadableMap map) {
          view.setCoordinate(map);
 diff --git a/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapView.java b/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapView.java
-index ebf8780..a0ed678 100644
+index ebf8780..6974b41 100644
 --- a/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapView.java
 +++ b/node_modules/react-native-maps/android/src/main/java/com/rnmaps/maps/MapView.java
 @@ -333,16 +333,35 @@ public class MapView extends com.google.android.gms.maps.MapView implements Goog
@@ -178,7 +178,8 @@ index ebf8780..a0ed678 100644
 +        features.remove(marker);
 +        if (savedFeatures != null) {
 +            savedFeatures.remove(marker);
-+        }
+         }
+-        features.set(index, mapFeature);
 +        Object m = marker.getFeature();
 +        if (m != null) {
 +            markerMap.remove(m);
@@ -190,8 +191,7 @@ index ebf8780..a0ed678 100644
 +            } catch (Exception e) {
 +                Log.w("MapView", "dropped marker remove failed: " + e.getMessage());
 +            }
-         }
--        features.set(index, mapFeature);
++        }
 +        safeRemoveFeatureFromAttacherGroup(marker);
 +        marker.setOwnerMap(null);
      }
@@ -246,3 +246,23 @@ index ebf8780..a0ed678 100644
          if (feature instanceof MapMarker) {
              markerMap.remove(feature.getFeature());
              feature.removeFromMap(markerCollection);
+@@ -1325,7 +1416,7 @@ public class MapView extends com.google.android.gms.maps.MapView implements Goog
+     }
+ 
+     public void updateExtraData(Object extraData) {
+-        if (setPaddingDeferred && super.getHeight() > 0 && super.getWidth() > 0) {
++        if (map != null && setPaddingDeferred && super.getHeight() > 0 && super.getWidth() > 0) {
+             CameraUpdate cu = CameraUpdateFactory.newCameraPosition(map.getCameraPosition());
+ 
+             map.setPadding(edgeLeftPadding + baseLeftMapPadding,
+@@ -1492,7 +1583,9 @@ public class MapView extends com.google.android.gms.maps.MapView implements Goog
+     int edgeBottomPadding;
+ 
+     public void applyBaseMapPadding(int left, int top, int right, int bottom) {
+-        if (super.getHeight() <= 0 || super.getWidth() <= 0) {
++        // ramupin patch: map is null until getMapAsync finishes; a mapPadding prop arriving before that
++        // (geofence edit screen on open) crashed with NPE. Defer it; onMapReady applies deferred padding.
++        if (map == null || super.getHeight() <= 0 || super.getWidth() <= 0) {
+             // the map is not laid out yet and calling setPadding() now has no effect
+             baseLeftMapPadding = left;
+             baseRightMapPadding = right;

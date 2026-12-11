@@ -733,7 +733,8 @@ export default function MapScreen() {
           </View>
           <View style={styles.topButtons}>
             <Pressable accessibilityLabel={t('map.profile')} onPress={() => router.push('/settings')}>
-              <Avatar name={me?.nickname ?? ''} imageUrl={me?.avatarUrl} />
+              {/* 12-11 대표 에러리포트: 내 정보(내 사진)를 크게 */}
+              <Avatar name={me?.nickname ?? ''} imageUrl={me?.avatarUrl} size={60} />
             </Pressable>
             <Pressable
               accessibilityRole="button"

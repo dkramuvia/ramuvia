@@ -24,8 +24,8 @@ export const radius = {
 export const layout = {
   screenPadding: 20,
   headerHeight: 48,
-  // 고른 탭의 동그라미(56) + 라벨이 들어가는 높이 (피그마 2026-09-29)
-  tabBarHeight: 70,
+  // 하단 메뉴 높이 (안전 영역 제외). 12-11 대표 요청으로 납작한 막대가 되며 70 → 52
+  tabBarHeight: 52,
 } as const;
 
 // 다크 모드 (피그마 2026-09-28). 색이 들어가는 스타일은 makeStyles 로 만듭니다

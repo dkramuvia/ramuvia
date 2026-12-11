@@ -12,7 +12,10 @@ import { engineLive } from '@/features/location/engine';
 import { setViewers } from '@/features/location/viewers';
 import { friendKeys } from '@/features/friends/queries';
 import { groupKeys } from '@/features/groups/queries';
-import { useAlertStore } from '@/features/alerts/alertStore';
+import { saveCardToInbox, useAlertStore } from '@/features/alerts/alertStore';
+import { geofenceMessage } from '@/features/alerts/incomingMessages';
+import { useMessageStore } from '@/features/alerts/messageStore';
+import i18n from '@/i18n';
 import { useAuthStore } from '@/stores/authStore';
 import type { ChatMessage } from '@/types/models';
 
@@ -146,9 +149,17 @@ function connect(token: string) {
   });
 
   // 친구가 안심장소를 드나들면 (WBS 9.4). 받을 사람은 서버가 정합니다
-  socket.on('geofence', ({ nickname, zoneName, kind }: { nickname: string; zoneName: string; kind: 'enter' | 'leave' }) => {
-    useAlertStore.getState().pushCard({ kind: kind === 'enter' ? 'arrive' : 'leave', name: nickname, place: zoneName });
-  });
+  // 12-11 대표 에러리포트: 잠깐 떴다 사라지는 카드 대신 "메시지가 왔어요" 배너 → 내용 창 (예약 메시지와 같은 창)
+  socket.on(
+    'geofence',
+    ({ nickname, zoneId, zoneName, kind, occurredAt }: { nickname: string; zoneId: string; zoneName: string; kind: 'enter' | 'leave'; occurredAt?: string }) => {
+      const card = { kind: kind === 'enter' ? ('arrive' as const) : ('leave' as const), name: nickname, place: zoneName };
+      saveCardToInbox(`card-${Date.now()}`, card);
+      queryClient.invalidateQueries({ queryKey: ['history'] });
+      const text = i18n.t(kind === 'enter' ? 'alerts.arriveTitle' : 'alerts.leaveTitle', { name: nickname, place: zoneName });
+      useMessageStore.getState().receive(geofenceMessage({ zoneId, kind, nickname, occurredAt: occurredAt ?? new Date().toISOString(), text }), 'banner');
+    },
+  );
 
   /**
    * 과속 경고 (WBS 8.1). 두 가지가 같은 통로로 옵니다.

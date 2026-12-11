@@ -127,7 +127,7 @@ const CARD_TITLE_KEYS: Record<InAppCardPayload['kind'], string> = {
   speeding: 'alerts.speedingFriendTitle',
 };
 
-function saveCardToInbox(id: string, card: Omit<InAppCardPayload, 'id'>) {
+export function saveCardToInbox(id: string, card: Omit<InAppCardPayload, 'id'>) {
   const t = i18n.t.bind(i18n);
   const { type, category } = CARD_TYPES[card.kind];
   const message = t(CARD_TITLE_KEYS[card.kind], { name: card.name, place: card.place ?? '' });

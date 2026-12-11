@@ -1736,5 +1736,20 @@
     "deleteTitle": "Remove home Wi-Fi?",
     "deleteMessage": "Your home Wi-Fi will no longer be used to confirm you're at home.",
     "open": "Home Wi-Fi"
+  },
+  "incoming": {
+    "arrived": "You have a message",
+    "geofenceArrived": "Safe zone alert",
+    "view": "View",
+    "close": "Close",
+    "sender": "From",
+    "friend": "Friend",
+    "sentAt": "Sent",
+    "at": "Time",
+    "content": "Message",
+    "listen": "Listen",
+    "viewAll": "View all history",
+    "more": "{{count}} more unread",
+    "openEnvelope": "View received messages"
   }
 }

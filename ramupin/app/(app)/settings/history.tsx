@@ -204,6 +204,11 @@ function EventHistory({ category }: { category?: 'safety' }) {
         onConfirm={() => setNotice(null)}
         onDismiss={() => setNotice(null)}
       >
+        {noticeText?.sender ? (
+          <AppText variant="label1" color={colors.textTertiary}>
+            {`${t('incoming.sender')}: ${noticeText.sender}`}
+          </AppText>
+        ) : null}
         {notice ? (
           <AppText variant="label1" color={colors.textTertiary}>
             {`${formatDate(new Date(notice.createdAt), 'monthDayWeekday')} ${formatTimeOfDay(notice.createdAt)}`}
@@ -218,8 +223,8 @@ function EventHistory({ category }: { category?: 'safety' }) {
  * 글 알림의 제목·내용. 서버(detail)나 기기 보관함(payload)에 따로 있으면 그것으로,
  * 없으면(예전에 남은 알림) 목록 문구 전체를 내용으로 보여 줍니다
  */
-function noticeContent(event: HistoryEvent): { title: string; body: string } {
-  const payload = (event.payload ?? {}) as { kind?: unknown; title?: unknown; body?: unknown };
+function noticeContent(event: HistoryEvent): { title: string; body: string; sender?: string } {
+  const payload = (event.payload ?? {}) as { kind?: unknown; title?: unknown; body?: unknown; senderName?: unknown };
   const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
   const scheduled = event.id.startsWith('scheduled-') || payload.kind === 'scheduledMessage';
   const fallbackTitle = i18n.t(scheduled ? 'history.scheduledMessage' : 'history.notice');
@@ -227,7 +232,9 @@ function noticeContent(event: HistoryEvent): { title: string; body: string } {
   const body = text(event.detail?.body) ?? text(payload.body);
   // 제목이 앱 이름이면 대신 '받은 예약 메시지'·'알림' 으로
   const shownTitle = title && title !== '라무핀' && title !== 'RamuPin' ? title : fallbackTitle;
-  return { title: shownTitle, body: body ?? event.message };
+  // 보낸 친구 (12-11 대표 에러리포트). 서버 내역은 detail.nickname, 기기 보관함은 푸시의 senderName
+  const sender = scheduled ? (text(event.detail?.nickname) ?? text(payload.senderName)) : undefined;
+  return { title: shownTitle, body: body ?? event.message, sender };
 }
 
 function PlaceHistory() {

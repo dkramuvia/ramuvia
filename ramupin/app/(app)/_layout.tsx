@@ -6,6 +6,8 @@ import { syncDeviceTimezone } from '@/api/endpoints/settings';
 import { AlertPopupHost } from '@/features/alerts/AlertPopupHost';
 import { BackgroundRestrictionPrompt } from '@/features/location/BackgroundRestrictionPrompt';
 import { InAppCardHost } from '@/features/alerts/InAppCardHost';
+import { IncomingMessageHost } from '@/features/alerts/IncomingMessageHost';
+import { useIncomingMessages } from '@/features/alerts/incomingMessages';
 import { useDeviceRestoreStore, usePostSignupStore } from '@/features/auth/deviceRestore';
 import { useSharingReminder } from '@/features/safety/sharingReminder';
 import { useAuthStore } from '@/stores/authStore';
@@ -44,6 +46,8 @@ export default function AppLayout() {
   }, []);
   // 30일마다 + 새 공유가 시작된 다음 날 "지금 내 위치를 N명이 보고 있어요" (보완 4.12). 새 기기 화면을 먼저 봅니다
   useSharingReminder(!replaced && !pendingGuardian);
+  // 앱이 꺼져 있을 때 온 예약 메시지·안심존 알림을 모아 지도 편지 아이콘으로 (12-11 대표 에러리포트)
+  useIncomingMessages();
   return (
     <>
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
@@ -53,6 +57,8 @@ export default function AppLayout() {
       {/* 앱이 켜져 있을 때 받은 긴급 팝업·알림 카드 */}
       <AlertPopupHost />
       <InAppCardHost />
+      {/* 받은 예약 메시지·안심존 알림: 위쪽 배너와 내용 창 */}
+      <IncomingMessageHost />
       {/* 배터리 설정 '제한'이면 위치가 안 가니 바꾸도록 안내 (대표 리포트 4차) */}
       <BackgroundRestrictionPrompt />
     </>

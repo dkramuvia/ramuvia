@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { inbox } from '@/db/inbox';
 import { handleDataOnlyPush, isDataOnlyPush, speakTitleBody } from './dataOnlyPush';
 import { handleEnginePush } from '@/features/location/engine';
+import { receivePush } from '@/features/alerts/incomingMessages';
 import { registerForPush } from './push';
 import { selectIsSignedIn, useAuthStore } from '@/stores/authStore';
 import { queryClient } from '@/api/queryClient';
@@ -44,6 +45,8 @@ export function usePush() {
       }
       saveToInbox(notification.request.content);
       speakIfAsked(notification.request);
+      // 예약 메시지·안심존 알림은 위쪽에 "메시지가 왔어요" 배너 (12-11 대표 에러리포트: 소리만 나고 내용을 볼 수 없음)
+      receivePush(notification, 'banner');
     });
     return () => received.remove();
   }, []);
@@ -72,6 +75,8 @@ function openResponse(response: Notifications.NotificationResponse) {
   const content = request.content;
   saveToInbox(content);
   speakIfAsked(request);
+  // 예약 메시지·안심존 알림은 히스토리로 보내지 않고 그 자리에서 내용 창을 엽니다 (12-11 대표 에러리포트)
+  if (receivePush(response.notification, 'open')) return;
   const route = (content.data as { route?: string } | undefined)?.route;
   // 서버가 보내 준 화면 주소. 없으면 알림 보관함(히스토리)으로
   if (typeof route === 'string' && route.startsWith('/')) router.push(route as never);

@@ -1736,5 +1736,20 @@
     "deleteTitle": "집 Wi-Fi 를 삭제할까요?",
     "deleteMessage": "삭제하면 Wi-Fi 로 집에 있는지 확인하지 않아요.",
     "open": "집 Wi-Fi 등록"
+  },
+  "incoming": {
+    "arrived": "메시지가 왔어요",
+    "geofenceArrived": "안심존 알림이 왔어요",
+    "view": "확인",
+    "close": "닫기",
+    "sender": "보낸 친구",
+    "friend": "친구",
+    "sentAt": "보낸 시간",
+    "at": "시간",
+    "content": "내용",
+    "listen": "음성으로 듣기",
+    "viewAll": "전체 기록보기",
+    "more": "읽지 않은 메시지 {{count}}개 더",
+    "openEnvelope": "받은 메시지 보기"
   }
 }

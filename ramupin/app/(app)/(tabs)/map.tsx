@@ -32,6 +32,7 @@ import { SPRITES } from '@/features/map/sprites';
 import { statusText, type MovementStatus } from '@/features/map/statusText';
 import { TrackingPrompt } from '@/features/location/TrackingPrompt';
 import { ActiveSosBanner } from '@/features/sos/ActiveSosBanner';
+import { MessageEnvelopeButton } from '@/features/alerts/MessageEnvelopeButton';
 import { WeatherBadge } from '@/features/weather/WeatherBadge';
 import { useWeather } from '@/features/weather/useWeather';
 import { AdBanner } from '@/features/ads/AdBanner';
@@ -724,6 +725,8 @@ export default function MapScreen() {
                 <Image source={ICON_SOS} style={styles.sosIcon} />
               </View>
             </Pressable>
+            {/* 읽지 않은 예약 메시지·안심존 알림 (12-11 대표 에러리포트) */}
+            <MessageEnvelopeButton />
           </View>
           <View style={styles.topButtons}>
             <Pressable accessibilityLabel={t('map.profile')} onPress={() => router.push('/settings')}>

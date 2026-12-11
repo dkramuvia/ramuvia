@@ -489,6 +489,9 @@ export default function MapScreen() {
           live: f.id === activeId && !!f.live,
           recentOnly: f.id === activeId && activeRecentOnly,
         }),
+        // 친구가 배터리 정보를 공유하면 배지에 배터리도 (12-11 대표 에러리포트). 공유하지 않으면 서버가 값을 주지 않습니다.
+        // 연락이 끊긴 친구는 배지 문구에 이미 '배터리 N%였음' 이 들어가고, 공유를 끈 친구의 값은 지난 것이라 붙이지 않습니다
+        battery: f.contactState === 'no_contact' || f.contactState === 'sharing_off' ? null : f.batteryLevel,
         onOpen: () => router.push(`/journey/${f.id}`),
       });
 

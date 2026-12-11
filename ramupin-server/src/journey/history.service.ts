@@ -123,12 +123,14 @@ export class HistoryService {
    */
   private async scheduledReceived(viewerId: string): Promise<HistoryEvent[]> {
     const rows = await this.db
-      .selectFrom('member.scheduled_messages')
-      .select(['id', 'title', 'body', 'sent_at', 'last_sent_at'])
-      .where('target_id', '=', viewerId)
-      .where('failed_reason', 'is', null)
-      .where((eb) => eb.or([eb('sent_at', 'is not', null), eb('last_sent_at', 'is not', null)]))
-      .orderBy('updated_at', 'desc')
+      .selectFrom('member.scheduled_messages as m')
+      // 보낸 사람 (12-11 대표 에러리포트: 누가 보냈는지 모름). 탈퇴했으면 이름 없이
+      .leftJoin('member.users as u', 'u.id', 'm.user_id')
+      .select(['m.id', 'm.title', 'm.body', 'm.sent_at', 'm.last_sent_at', 'm.user_id', 'u.nickname'])
+      .where('m.target_id', '=', viewerId)
+      .where('m.failed_reason', 'is', null)
+      .where((eb) => eb.or([eb('m.sent_at', 'is not', null), eb('m.last_sent_at', 'is not', null)]))
+      .orderBy('m.updated_at', 'desc')
       .limit(LIMIT)
       .execute();
     return rows.map((r) => {
@@ -142,7 +144,7 @@ export class HistoryService {
         message: r.body.includes(r.title) ? r.body : `${r.title} · ${r.body}`,
         createdAt: at.toISOString(),
         // 히스토리에서 눌렀을 때 제목·내용을 따로 보여 줍니다 (대표 리포트 12-07: 눌러도 내용이 안 보였음)
-        detail: { title: r.title, body: r.body },
+        detail: { title: r.title, body: r.body, userId: r.user_id, nickname: r.nickname ?? undefined },
       };
     });
   }

@@ -435,7 +435,8 @@ export class SafeZoneService {
         channel: 'safeZone',
         category: 'geofence',
         route: `/journey/${userId}`,
-        data: { zoneId, kind },
+        // 받는 폰의 "안심존 알림" 창이 누구인지·언제인지 보여 줍니다 (12-11 대표 에러리포트)
+        data: { zoneId, kind, userId, nickname, zoneName, occurredAt: at.toISOString() },
       })
       .catch((error: unknown) => this.logger.error(`지오펜스 푸시 실패: ${String(error)}`));
   }

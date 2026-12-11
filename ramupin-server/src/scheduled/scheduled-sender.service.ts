@@ -124,6 +124,8 @@ export class ScheduledSenderService implements OnModuleInit, OnApplicationShutdo
       }
 
       const { row } = result;
+      // 받는 폰이 "메시지가 왔어요" 창에 보낸 친구를 보여 줍니다 (12-11 대표 에러리포트: 누가 보냈는지 모름)
+      const sender = await this.db.selectFrom('member.users').select('nickname').where('id', '=', row.user_id).executeTakeFirst();
       await this.push
         .sendToUsers([row.target_id], {
           title: row.title,
@@ -136,7 +138,14 @@ export class ScheduledSenderService implements OnModuleInit, OnApplicationShutdo
           // 받는 폰이 소리로 읽어 줄지 판단합니다 (푸시 data 는 문자열만 담깁니다)
           // id: 받는 폰 알림 보관함과 서버 알림 내역(history.service scheduledReceived)이 같은 것으로 합쳐지게.
           // 예전에는 id 가 없어 받는 폰이 알림을 잡지 못하면(꺼진 앱에서 누름 등) 어디에도 남지 않았습니다 (12-04 A32 리포트 E-03)
-          data: { kind: 'scheduledMessage', tts: row.tts ? '1' : '0', id: scheduledHistoryId(row.id, now) },
+          data: {
+            kind: 'scheduledMessage',
+            tts: row.tts ? '1' : '0',
+            id: scheduledHistoryId(row.id, now),
+            senderId: row.user_id,
+            senderName: sender?.nickname ?? '',
+            sentAt: now.toISOString(),
+          },
           // 소리로 읽기면 안드로이드는 앱이 꺼져 있어도 깨어나 바로 읽게 데이터로만 보냅니다 (대표님 11-12)
           androidDataOnly: row.tts,
         })

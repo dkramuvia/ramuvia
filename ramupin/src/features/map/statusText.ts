@@ -105,9 +105,32 @@ function movementText(input: StatusInput): MovementStatus | null {
   }
   if (contactState === 'stale' && lastContactAt) return { text: i18n.t('map.statusStale', { ago: formatRelativeTime(lastContactAt) }), kind: 'staying', outdated: true };
   if (contactState === 'low_battery') return { text: i18n.t('map.statusLowBattery'), kind: 'staying', outdated: true };
+  const stopped = stoppedSinceLastMove(input);
+  if (stopped) return stopped;
   const moving = engineMovement(input);
   if (moving) return moving;
   return legacyText(input);
+}
+
+/**
+ * 이동 중이라던 마지막 위치가 이만큼 지났으면 멈춘 것으로 봅니다.
+ * 이동 중에는 엔진이 1분 안팎으로 위치를 보냅니다. 10분 넘게 좌표가 없으면 엔진도 멈춘 것으로 처리합니다 (EngineCore STUCK_MOVING_MS)
+ */
+const MOVING_TRUST_MS = 15 * 60_000;
+
+/**
+ * 12-11 대표 에러리포트: 앉아 있는데 '걸어서 이동중 · 2시간 전'.
+ * 새 엔진은 머무는 동안 위치를 보내지 않아, 멈춘 기록이 서버에 남지 않으면(예전 앱·업로드 실패) 마지막 '걷는 중' 이 그대로 남습니다.
+ * 그 뒤로 새 위치가 없었다는 것은 그 자리에 있다는 뜻이라 '같은 자리에서 N' 으로 보여 줍니다
+ */
+function stoppedSinceLastMove({ moving, updatedAt }: StatusInput): MovementStatus | null {
+  if (moving !== true || !updatedAt) return null;
+  const at = new Date(updatedAt).getTime();
+  if (Number.isNaN(at) || Date.now() - at < MOVING_TRUST_MS) return null;
+  // stayedSince 는 걷기 전 머물던 때의 것일 수 있어 쓰지 않습니다. 마지막으로 움직인 때부터 셉니다
+  const minutes = stayedMinutes(updatedAt);
+  const text = minutes != null && minutes >= 1 ? i18n.t('map.statusStaying', { duration: formatDuration(minutes) }) : i18n.t('map.statusStill');
+  return { text, kind: 'staying' };
 }
 
 /** 새 엔진이 알려 준 이동 수단 (이동 중일 때만). 오래된 위치면 '· 3분 전' 을 붙입니다 */

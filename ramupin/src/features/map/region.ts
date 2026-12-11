@@ -73,3 +73,13 @@ export function resolveMapProvider({ center, preferred, premium, overseas, korea
 export function isKoreanSystem(): boolean {
   return getLocales()[0]?.languageCode === 'ko';
 }
+
+/**
+ * 위도·경도가 둘 다 0 인 자리 (대서양 한가운데). 실제로 사람이 있을 일이 없는 자리입니다.
+ * 구글 지도는 처음 열릴 때 아직 카메라를 옮기기 전의 가운데(0, 0)를 한 번 알려 줍니다.
+ * 이것을 그대로 받아 사진 위치 추가·채팅 장소 공유에 "0.00000, 0.00000" 이 나오고 그 좌표로 보내졌습니다
+ * (12-11 대표 에러리포트). 지도가 알려 주는 가운데 좌표는 이 자리면 버립니다
+ */
+export function isNullIsland({ latitude, longitude }: LatLng): boolean {
+  return Math.abs(latitude) < 1e-4 && Math.abs(longitude) < 1e-4;
+}

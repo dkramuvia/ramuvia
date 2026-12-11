@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Image, StyleSheet, View } from 'react-native';
 
 import { iconSizeDp, useMarkerPress } from './markerPress';
-import { isInKorea } from './region';
+import { isInKorea, isNullIsland } from './region';
 import { MarkerRenderContext } from './spriteClock';
 import { LiveSprite } from './StatusBadge';
 import type { MapImplHandle, MapImplProps } from './types';
@@ -198,7 +198,8 @@ export const MapboxImpl = forwardRef<MapImplHandle, MapImplProps>(function Mapbo
         onCenterChange || onUserGesture
           ? (state) => {
               if (state.gestures.isGestureActive) onUserGesture?.();
-              onCenterChange?.({ latitude: state.properties.center[1], longitude: state.properties.center[0] });
+              const center = { latitude: state.properties.center[1], longitude: state.properties.center[0] };
+              if (!isNullIsland(center)) onCenterChange?.(center);
             }
           : undefined
       }

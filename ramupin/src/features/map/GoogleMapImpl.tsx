@@ -3,6 +3,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import MapView, { Circle, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 
 import { DARK_MAP_STYLE } from './darkMapStyle';
+import { isNullIsland } from './region';
 import { useMarkerPress } from './markerPress';
 import { MarkerRenderContext, pauseSprites, SpriteOverlayContext, spriteSizeDp } from './spriteClock';
 import { SpriteMarker, SpriteWarmup } from './SpriteMarker';
@@ -123,6 +124,8 @@ export const GoogleMapImpl = forwardRef<MapImplHandle, MapImplProps>(function Go
       onRegionChangeComplete={
         onCenterChange || onVisibleDelta || onVisibleArea
           ? (region) => {
+              // 처음 열릴 때 한 번 오는 (0, 0) 은 버립니다 (isNullIsland)
+              if (isNullIsland(region)) return;
               onCenterChange?.({ latitude: region.latitude, longitude: region.longitude });
               onVisibleDelta?.(region.latitudeDelta);
               onVisibleArea?.({

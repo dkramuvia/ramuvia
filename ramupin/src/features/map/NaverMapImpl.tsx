@@ -4,6 +4,7 @@ import { PixelRatio, StyleSheet, View } from 'react-native';
 
 import { anchorFor, iconSizeDp, useMarkerPress } from './markerPress';
 import { usePinImageReady } from './PinMarker';
+import { isNullIsland } from './region';
 import { MarkerRenderContext, spriteSizeDp } from './spriteClock';
 import { LiveSprite } from './StatusBadge';
 import type { SpriteSheet } from './spriteTypes';
@@ -128,7 +129,7 @@ export const NaverMapImpl = forwardRef<MapImplHandle, MapImplProps>(function Nav
           onCenterChange || onUserGesture
             ? (e) => {
                 if (e.reason === 'Gesture') onUserGesture?.();
-                onCenterChange?.({ latitude: e.latitude, longitude: e.longitude });
+                if (!isNullIsland(e)) onCenterChange?.({ latitude: e.latitude, longitude: e.longitude });
               }
             : undefined
         }

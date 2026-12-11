@@ -254,7 +254,10 @@
     "saveFailed": "Could not save. Please try again in a moment.",
     "deleteTitle": "Delete this post?",
     "deleteMessage": "If deleted, it will no longer be visible in the group room.",
-    "deleted": "Post deleted."
+    "deleted": "Post deleted.",
+    "myPhotos": "Photos I posted",
+    "theirPhotos": "Posted photos",
+    "gridTitle": "Recent photos"
   },
   "plans": {
     "heroTitle": "Relive last month's travel history anytime",

@@ -1,11 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router, useIsFocused } from 'expo-router';
+import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Pressable, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText, Button, Fab, QueryState, SheetScrollView, SnapSheet, type SnapSheetHandle } from '@/components/ui';
+import { PostGrid } from '@/features/gallery/PostGrid';
 import { PostPager } from '@/features/gallery/PostPager';
 import { useGalleryFeed, useGalleryGroupCounts } from '@/features/gallery/queries';
 import { useMyGroups } from '@/features/groups/queries';
@@ -15,6 +17,12 @@ import { makeStyles, useColors } from '@/theme';
 const SHEET_COLLAPSED = 64;
 /** 펼친 시트에서 그룹방 한 줄 높이 */
 const ROW_HEIGHT = 40;
+
+/**
+ * 앱을 켤 때마다 처음에는 격자(전체 그룹방)로 시작합니다 (12-11 대표 에러리포트: 초기는 격자로 최신 사진).
+ * 예전에는 고른 그룹방을 앱을 다시 켜도 그대로 두었습니다 (대표 리포트 98). 켜져 있는 동안은 그대로 둡니다
+ */
+let startedAtGrid = false;
 
 /**
  * 피그마: 갤러리 (283:19892 / 그룹 선택 시트 283:20120, 10-08판 577·579)
@@ -40,6 +48,27 @@ export default function GalleryScreen() {
   // 펼친 높이: '전체 그룹방' 줄 + 그룹 수만큼, 화면 절반까지
   const sheetExpanded = Math.min(height * 0.5, SHEET_COLLAPSED + 16 + (groups.length + 1) * ROW_HEIGHT);
   const selectedGroup = groups.find((g) => g.id === groupId);
+  /** 격자에서 누른 사진. 그 그룹방의 넘겨보기를 이 사진부터 엽니다 */
+  const [focusPostId, setFocusPostId] = useState<string | null>(null);
+  const showGrid = !groupId;
+
+  useEffect(() => {
+    if (startedAtGrid) return;
+    startedAtGrid = true;
+    if (usePreferencesStore.getState().galleryGroupId) setPreferences({ galleryGroupId: undefined });
+  }, [setPreferences]);
+
+  // 그룹방을 보다가 뒤로가기 → 격자로 (시트가 펼쳐져 있으면 시트가 먼저 접힙니다)
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (!usePreferencesStore.getState().galleryGroupId || sheetIndex.current !== 0) return false;
+        setPreferences({ galleryGroupId: undefined });
+        return true;
+      });
+      return () => sub.remove();
+    }, [setPreferences]),
+  );
 
   // 나간 그룹방(또는 지워진 방)을 고른 채로 남아 있으면 전체로 돌립니다 (대표 리포트 14)
   useEffect(() => {
@@ -50,6 +79,7 @@ export default function GalleryScreen() {
 
   /** 피그마 579: 고른 그룹방의 사진만 봅니다. '전체그룹방' 을 누르면 전부 */
   const selectGroup = (id: string | undefined) => {
+    setFocusPostId(null);
     setPreferences({ galleryGroupId: id });
     sheet.current?.snapToIndex(0);
   };
@@ -62,7 +92,7 @@ export default function GalleryScreen() {
 
   return (
     <View style={styles.container}>
-      {focused ? <StatusBar style="light" /> : null}
+      {focused ? <StatusBar style={showGrid ? 'dark' : 'light'} /> : null}
 
       {isLoading || isError ? (
         <QueryState loading={isLoading} error={isError} onRetry={() => void refetch()} tone="dark" style={styles.center} />
@@ -73,8 +103,30 @@ export default function GalleryScreen() {
           </AppText>
           <Button label={t('gallery.emptyAction')} variant="dark" size="sm" onPress={openUpload} />
         </View>
+      ) : showGrid ? (
+        // 12-11 대표 에러리포트: 처음에는 내가 속한 그룹방들의 최신 사진을 격자로. 누르면 그 그룹방으로
+        <SafeAreaView edges={['top']} style={styles.gridScreen}>
+          <PostGrid
+            posts={posts}
+            scope="all"
+            showAuthor
+            hideGridTab
+            header={
+              <AppText variant="title2" style={styles.gridTitle}>
+                {t('gallery.gridTitle')}
+              </AppText>
+            }
+            onPressPost={(post) => {
+              setPreferences({ galleryGroupId: post.groupId });
+              setFocusPostId(post.id);
+            }}
+          />
+        </SafeAreaView>
       ) : (
         <PostPager
+          // 격자에서 누른 사진부터 엽니다. 그룹방 피드가 오면 다시 그려 그 자리로
+          key={`${groupId}-${focusPostId ?? ''}-${focusPostId ? posts.some((p) => p.id === focusPostId) : ''}`}
+          initialIndex={focusPostId ? Math.max(0, posts.findIndex((p) => p.id === focusPostId)) : 0}
           posts={posts}
           bottomInset={SHEET_COLLAPSED}
           subtitle={(post) => (
@@ -148,6 +200,8 @@ export default function GalleryScreen() {
 
 const useStyles = makeStyles((colors) => ({
   container: { flex: 1, backgroundColor: '#1E1E1E' },
+  gridScreen: { flex: 1, backgroundColor: colors.surface },
+  gridTitle: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { gap: 16, paddingBottom: SHEET_COLLAPSED },
   groupButton: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start' },

@@ -17,13 +17,17 @@ interface PostGridProps {
   /** 게시물을 눌렀을 때 전체화면으로 넘길 범위 */
   scope: string;
   emptyText?: string;
+  /** 격자 위 격자 아이콘 줄을 숨김 (12-11 대표: 내 정보 화면에 필요 없음) */
+  hideGridTab?: boolean;
+  /** 눌렀을 때 전체화면 대신 할 일 (사진탭 격자: 그 그룹방으로) */
+  onPressPost?: (post: GalleryPost) => void;
 }
 
 const COLUMNS = 3;
 const GAP = 2;
 
 /** 피그마: 그룹 게시물 모아보기 (283:20215) / 사용자 게시물 (119:42163) — 3열, 세로형 썸네일 */
-export function PostGrid({ posts, header, showAuthor, scope, emptyText }: PostGridProps) {
+export function PostGrid({ posts, header, showAuthor, scope, emptyText, hideGridTab, onPressPost }: PostGridProps) {
   const styles = useStyles();
   const colors = useColors();
   const { width } = useWindowDimensions();
@@ -37,11 +41,13 @@ export function PostGrid({ posts, header, showAuthor, scope, emptyText }: PostGr
       ListHeaderComponent={
         <>
           {header}
-          <View style={styles.tabRow}>
-            <View style={styles.gridTab}>
-              <Ionicons name="grid-outline" size={20} color={colors.textStrong} />
+          {hideGridTab ? null : (
+            <View style={styles.tabRow}>
+              <View style={styles.gridTab}>
+                <Ionicons name="grid-outline" size={20} color={colors.textStrong} />
+              </View>
             </View>
-          </View>
+          )}
         </>
       }
       ListEmptyComponent={
@@ -56,7 +62,7 @@ export function PostGrid({ posts, header, showAuthor, scope, emptyText }: PostGr
       renderItem={({ item }) => (
         <Pressable
           accessibilityRole="imagebutton"
-          onPress={() => router.push({ pathname: '/gallery/post/[postId]', params: { postId: item.id, scope } })}
+          onPress={() => (onPressPost ? onPressPost(item) : router.push({ pathname: '/gallery/post/[postId]', params: { postId: item.id, scope } }))}
           style={{ width: size, height: size * 1.33 }}
         >
           {/* 동영상 주소는 <Image> 로 그릴 수 없어 검은 칸이었습니다 (대표 리포트 11) */}

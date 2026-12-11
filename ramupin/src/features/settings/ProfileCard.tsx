@@ -2,9 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Battery from 'expo-battery';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText, Avatar, BatteryBadge, Card } from '@/components/ui';
+import { PLANS } from '@/features/plans/planCatalog';
 import { useAuthStore } from '@/stores/authStore';
 import { useColors } from '@/theme';
 
@@ -18,6 +19,8 @@ export function ProfileCard({ onPress }: { onPress?: () => void }) {
   const deviceBattery = Battery.useBatteryLevel();
   if (!me) return null;
   const battery = deviceBattery >= 0 ? Math.round(deviceBattery * 100) : me.batteryLevel;
+  // 내 등급 표시 (12-11 대표 에러리포트: 나의 등급이 나오지 않음). 누르면 내 플랜 화면
+  const plan = PLANS.find((p) => p.id === me.plan);
 
   return (
     <Card onPress={onPress} style={styles.card}>
@@ -28,9 +31,14 @@ export function ProfileCard({ onPress }: { onPress?: () => void }) {
           {t('settingsMenu.id', { id: me.publicId })}
         </AppText>
         {battery != null ? (
-          <BatteryBadge level={battery} iconSize={12} textVariant="caption" textColor={colors.textSecondary} />
+          <BatteryBadge level={battery} iconSize={16} textVariant="caption" textColor={colors.textSecondary} horizontal />
         ) : null}
       </View>
+      {plan ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={plan.name} onPress={() => router.push('/plans/my-plan')} hitSlop={6}>
+          <Image source={plan.mark} style={styles.planMark} />
+        </Pressable>
+      ) : null}
       <Pressable accessibilityRole="button" accessibilityLabel={t('friendAdd.myQr')} onPress={() => router.push('/friends/my-qr')} style={styles.qr}>
         <Ionicons name="qr-code" size={40} color={QR_GLYPH} />
       </Pressable>
@@ -48,6 +56,7 @@ const QR_GLYPH = '#0C0D0E';
 const styles = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, minHeight: 78 },
   texts: { flex: 1 },
+  planMark: { width: 48, height: 48, resizeMode: 'contain' },
   qr: {
     width: 57,
     height: 57,

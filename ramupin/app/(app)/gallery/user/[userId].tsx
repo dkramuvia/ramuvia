@@ -32,6 +32,7 @@ export default function GalleryUserScreen() {
       <PostGrid
         posts={posts}
         scope={`user:${userId}`}
+        hideGridTab
         emptyText={t('gallery.empty')}
         header={
           <View style={styles.header}>
@@ -42,7 +43,8 @@ export default function GalleryUserScreen() {
               <Avatar name={person?.nickname ?? ''} imageUrl={person?.avatarUrl} size={70} />
               <View style={styles.profileTexts}>
                 <AppText variant="body2Bold">{person?.nickname}</AppText>
-                <AppText variant="label2">{t('gallery.statusMessage')}</AppText>
+                {/* 12-11 대표: '상태메시지' 는 의미가 없어 아래 사진이 무엇인지로 바꿉니다 */}
+                <AppText variant="label2">{t(isMe ? 'gallery.myPhotos' : 'gallery.theirPhotos')}</AppText>
                 {statusMessage ? (
                   <AppText variant="label2" color={colors.primary}>
                     {statusMessage}

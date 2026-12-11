@@ -254,7 +254,10 @@
     "saveFailed": "저장하지 못했어요. 잠시 후 다시 시도해 주세요.",
     "deleteTitle": "이 게시물을 삭제할까요?",
     "deleteMessage": "삭제하면 그룹방에서 더 이상 보이지 않아요.",
-    "deleted": "게시물을 삭제했어요."
+    "deleted": "게시물을 삭제했어요.",
+    "myPhotos": "내가 등록한 사진",
+    "theirPhotos": "등록한 사진",
+    "gridTitle": "최근 사진"
   },
   "plans": {
     "heroTitle": "지난 달의 이동기록도 언제든 다시",

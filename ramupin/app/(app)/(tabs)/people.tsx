@@ -49,7 +49,13 @@ export default function PeopleScreen() {
       <Fab
         accessibilityLabel={t('people.newGroup')}
         onPress={() => router.push('/groups/create')}
-        icon={<Ionicons name="chatbox-ellipses" size={26} color={colors.textOnDark} />}
+        // 12-11 대표 에러리포트: 말풍선은 채팅과 헷갈려 사람 + 모양으로 (피그마 Error report)
+        icon={
+          <View>
+            <Ionicons name="people" size={28} color={colors.textOnDark} />
+            <Ionicons name="add-circle" size={16} color={colors.primary} style={styles.fabPlus} />
+          </View>
+        }
       />
     </SafeAreaView>
   );
@@ -168,6 +174,8 @@ function ChatRoomList() {
 
 const useStyles = makeStyles((colors) => ({
   container: { flex: 1, backgroundColor: colors.background },
+  // 사람 그림 오른쪽 위에 + (흰 바탕 원으로 테두리)
+  fabPlus: { position: 'absolute', right: -6, top: -4, backgroundColor: colors.white, borderRadius: 8, overflow: 'hidden' },
   top: { paddingHorizontal: layout.screenPadding, paddingTop: 20 },
   list: { paddingHorizontal: layout.screenPadding, paddingTop: 20, paddingBottom: 96, gap: 12 },
   roomList: { paddingHorizontal: layout.screenPadding, paddingTop: 20, paddingBottom: 96, gap: 24 },

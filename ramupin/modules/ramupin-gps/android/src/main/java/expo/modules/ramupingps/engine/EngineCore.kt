@@ -417,7 +417,8 @@ class EngineCore(private val host: EngineHost) {
     val immediate = watched || liveActive
     host.enqueuePoint(fix, "MOVE", immediate)
     markSent(fix, heading)
-    if (!immediate) host.schedule(EngineTimer.BATCH, p.batchIntervalSec * 1000)
+    // 묶음 타이머는 출발 때 걸려 주기마다 다시 걸립니다. 여기서 다시 걸면 점이 생길 때마다 처음부터 세어
+    // 계속 움직이는 동안 묶음이 안 나갔습니다 (12-15 확인). 그래서 여기서는 건드리지 않습니다
     log("이동 전송 ($why${if (immediate) ", 즉시" else ""})")
   }
 

@@ -404,12 +404,22 @@ async function startUpdates(intervalSec: number, accuracy: Location.LocationAccu
   }
 }
 
-/** 예전 expo-location 수집이 돌고 있으면 끕니다 (엔진으로 바꾼 기기) */
+/**
+ * 예전 expo-location 수집이 돌고 있으면 끕니다 (엔진으로 바꾼 기기).
+ * 예전 방식이 켜 둔 위성 구독·1분 활동 인식도 함께 끕니다 — 엔진은 자기 것(활동 전환)을 따로 씁니다.
+ * 안 끄면 백그라운드에서 막힌 GPS 리스너와 활동 인식 경고가 계속 남습니다 (12-15 2차 측정 보고서 A3·A6)
+ */
 async function stopLegacyTask() {
   try {
     if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
   } catch (e) {
     console.warn('[location/bg] 예전 수집 끄기 실패', String(e));
+  }
+  stopSatelliteUpdates();
+  try {
+    await stopActivityUpdates();
+  } catch (e) {
+    console.warn('[location/bg] 예전 활동 인식 끄기 실패', String(e));
   }
 }
 
@@ -426,7 +436,11 @@ async function resumeEngine(): Promise<boolean> {
     enginePaused(false);
     status = engineStatus();
   }
-  if (status?.enabled && status.running) return true;
+  if (status?.enabled && status.running) {
+    // 화면이 앞에 있을 때 한 번 더 시작 요청 → 포그라운드가 풀려 있었으면 다시 올라갑니다 (12-15 2차 측정 보고서)
+    if (!status.paused && AppState.currentState === 'active') await startEngine();
+    return true;
+  }
   if (status?.paused) return true;
   const background = await Location.getBackgroundPermissionsAsync();
   if (background.status !== Location.PermissionStatus.GRANTED) return false;

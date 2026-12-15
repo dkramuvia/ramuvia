@@ -110,7 +110,7 @@ class LocationEngineService : Service(), EngineHost {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(CHANNEL) == null) {
       nm.createNotificationChannel(NotificationChannel(CHANNEL, store.notificationTitle, NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
     }
-    val notification = buildNotification(false)
+    val notification = buildNotification(shownWatched)
     return try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
       else startForeground(NOTIFICATION_ID, notification)
@@ -119,6 +119,20 @@ class LocationEngineService : Service(), EngineHost {
       store.appendLog("${time()} 포그라운드 시작 실패: ${e.javaClass.simpleName}")
       false
     }
+  }
+
+  /** 지금 포그라운드 서비스인지 (안드로이드 10+ 에서만 알 수 있음, 그 아래는 true 로 봄) */
+  private fun isForegroundNow(): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || foregroundServiceType != ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
+
+  /**
+   * 생존 신호 때 포그라운드가 풀려 있으면 다시 올립니다 (12-15 2차 측정 보고서 P1).
+   * 배터리 최적화 제외 앱은 백그라운드에서도 다시 올릴 수 있고, 막히면 기록만 남기고 엔진은 계속 돕니다
+   */
+  private fun ensureForeground() {
+    if (isForegroundNow()) return
+    val ok = startAsForeground()
+    log(if (ok) "포그라운드가 풀려 있어 다시 올림" else "포그라운드가 풀려 있음 — 다시 올리지 못함 (앱을 열면 다시 올라감)")
   }
 
   /**
@@ -182,6 +196,9 @@ class LocationEngineService : Service(), EngineHost {
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (instance == null) return START_NOT_STICKY
+    // 시작 요청마다 포그라운드를 다시 겁니다. 한 번 풀리면 GPS 가 백그라운드로 막히기 때문입니다
+    // (12-15 2차 측정 보고서: isForeground=false 로 15시간 GPS 차단). 이미 포그라운드면 알림만 다시 붙습니다
+    if (!stopping) startAsForeground()
     if (intent != null) handler.post { handle(intent) }
     return START_STICKY
   }
@@ -204,6 +221,7 @@ class LocationEngineService : Service(), EngineHost {
         for (i in types.indices) core.onActivity(motionOf(types[i]), enters.getOrElse(i) { true })
       }
       ACTION_HEARTBEAT -> {
+        ensureForeground()
         checkPermission()
         core.onBattery()
         core.onHeartbeat()
@@ -519,10 +537,14 @@ class LocationEngineService : Service(), EngineHost {
     runCatching { ActivityRecognition.getClient(this).removeActivityTransitionUpdates(receiverIntent(ACTION_TRANSITION, REQ_TRANSITION, mutable = true)) }
   }
 
-  /** 생존 신호 알람 (설계서 4.1). 절전(Doze) 중에도 깨우도록 AllowWhileIdle */
+  /**
+   * 생존 신호 알람 (설계서 4.1). 절전(Doze) 중에도 깨우도록 AllowWhileIdle.
+   * 이 알람은 정확하지 않아 안드로이드가 '남은 시간의 75%' 까지 늦춥니다 (30분 → 52분, 12-15 2차 측정 보고서).
+   * 그래서 주기의 4/7 뒤로 걸어, 가장 늦어도 설정한 주기 안에 울리게 합니다 (새 권한 없이)
+   */
   private fun scheduleHeartbeat() {
     val am = getSystemService(AlarmManager::class.java)
-    val at = now() + core.heartbeatIntervalMs()
+    val at = now() + core.heartbeatIntervalMs() * 4 / 7
     am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, receiverIntent(ACTION_HEARTBEAT, REQ_HEARTBEAT, mutable = false))
   }
 

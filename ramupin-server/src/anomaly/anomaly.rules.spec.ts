@@ -189,3 +189,21 @@ describe('사용자별 경고 기준 (긴급 연락 시간 수정, 11-02 확정)
     expect(keepLowBatteryOpen(5, null)).toBe(false);
   });
 });
+
+describe('detect — 응답없음부터 계산 (12-15 대표 결정)', () => {
+  const silent = { ...base, lastMeasuredAt: minutesAgo(200), lastContactAt: minutesAgo(200), engineHeartbeatSec: 900, lastBattery: 80, fixedSince: minutesAgo(200) };
+
+  it('확인 푸시에 답을 기다리는 중(응답없음 전)이면 두절로 보지 않는다', () => {
+    expect(detect({ ...silent, responseChecked: true, noResponseSince: null }, NOW)).toEqual([]);
+  });
+
+  it('응답없음이 된 때부터 단계를 센다', () => {
+    expect(detect({ ...silent, responseChecked: true, noResponseSince: minutesAgo(10) }, NOW)).toEqual([]);
+    expect(detect({ ...silent, responseChecked: true, noResponseSince: minutesAgo(31) }, NOW)).toEqual([{ track: 'no_signal', stage: '30m' }]);
+    expect(detect({ ...silent, responseChecked: true, noResponseSince: minutesAgo(61) }, NOW)).toEqual([{ track: 'no_signal', stage: '1h' }]);
+  });
+
+  it('확인 푸시를 못 보내는 사람은 예전처럼 마지막 통신부터 센다', () => {
+    expect(detect(silent, NOW)).toEqual([{ track: 'no_signal', stage: '3h' }]);
+  });
+});

@@ -56,10 +56,13 @@ interface FriendResponse {
   /**
    * 위치수집 설계서 v1.0 11장 (12-09): 마지막 연락(위치 또는 생존 신호)과 그에 따른 상태.
    *   ok · stale(갱신 지연, 생존 주기 × 2 넘음) · no_contact(연락 확인 필요) · low_battery · sharing_off
+   *   · no_response(푸시를 보냈는데 60초 안에 답이 없음, 12-15 대표 결정)
    * '새 데이터가 없다'는 이유로 머무는 중으로 바꾸지 않습니다 — moving 은 마지막으로 받은 판단 그대로입니다
    */
   lastContactAt?: string;
-  contactState?: 'ok' | 'stale' | 'no_contact' | 'low_battery' | 'sharing_off';
+  contactState?: 'ok' | 'stale' | 'no_contact' | 'low_battery' | 'sharing_off' | 'no_response';
+  /** 응답없음이 된 시각 (contactState 가 no_response 일 때) */
+  noResponseSince?: string;
   /** 권한이 '항상 허용'이 아니거나 정확한 위치가 꺼져 있음 → 친구에게는 '정확도 낮음' (11장) */
   lowAccuracy?: boolean;
   /** 이동 수단 (WALKING·RUNNING·CYCLING·VEHICLE). '이동 중 · 걷기' */
@@ -189,6 +192,7 @@ class FriendsService {
     // 설계서 11장: 마지막 연락·LIVE 여부·등급별 기준
     const contacts = await this.location.getContacts(visibleIds);
     const liveNow = await this.live.liveSet(visibleIds);
+    const noResponse = await this.live.noResponseSince(visibleIds, now);
     const thresholds = new Map<string, { staleMs: number; noContactMs: number }>();
     for (const id of visibleIds) {
       const params = await this.location.engineParamsFor(id);
@@ -209,7 +213,7 @@ class FriendsService {
         isOnline: !!(r.their_show_status && loc && Date.now() - new Date(loc.measuredAt).getTime() < ONLINE_WINDOW_MS),
       };
       const contact = contacts.get(r.id);
-      const status = r.their_show_status ? contactStatus(loc, contact, thresholds.get(r.id), now) : null;
+      const status = r.their_show_status ? contactStatus(loc, contact, thresholds.get(r.id), now, noResponse.get(r.id)) : null;
       // 공유를 끈 사람도 마지막 위치는 보여 줍니다 (설계서 20장 Q3, 12-10 대표 결정 '마지막 위치 표시').
       // 배지는 '위치 공유 꺼짐' 이고, 온라인으로 치지 않습니다
       if (status) {
@@ -252,11 +256,12 @@ export function contactStatus(
   contact: LastContact | undefined,
   threshold: { staleMs: number; noContactMs: number } | undefined,
   now: number,
-): Pick<FriendResponse, 'lastContactAt' | 'contactState' | 'lowAccuracy'> | null {
+  noResponseSince?: Date,
+): Pick<FriendResponse, 'lastContactAt' | 'contactState' | 'lowAccuracy' | 'noResponseSince'> | null {
   const times = [contact?.at, loc?.measuredAt].filter((v): v is string => !!v).map((v) => Date.parse(v));
   if (times.length === 0 || !threshold) return null;
   const last = Math.max(...times);
-  const out: Pick<FriendResponse, 'lastContactAt' | 'contactState' | 'lowAccuracy'> = { lastContactAt: new Date(last).toISOString() };
+  const out: Pick<FriendResponse, 'lastContactAt' | 'contactState' | 'lowAccuracy' | 'noResponseSince'> = { lastContactAt: new Date(last).toISOString() };
   const permission = contact?.permission;
   if (permission && ((permission.location && permission.location !== 'always') || permission.precise === false)) out.lowAccuracy = true;
   // 공유 끔은 그 뒤에 다른 연락이 없을 때만 (다시 켜면 위치가 옵니다)
@@ -265,6 +270,10 @@ export function contactStatus(
   }
   const elapsed = now - last;
   if (elapsed > threshold.noContactMs) out.contactState = 'no_contact';
+  else if (noResponseSince && noResponseSince.getTime() > last) {
+    out.contactState = 'no_response';
+    out.noResponseSince = noResponseSince.toISOString();
+  }
   else if (elapsed > threshold.staleMs) out.contactState = 'stale';
   else if (contact?.eventType === 'LOW_BATTERY') out.contactState = 'low_battery';
   else out.contactState = 'ok';

@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ChatGateway } from '../chat/chat.gateway.js';
 import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
 import { LocationService } from '../location/location.service.js';
+import { LiveService } from '../location/live.service.js';
 import { PushService, type PushChannel } from '../push/push.service.js';
 import { SoloService } from '../solo/solo.module.js';
 import {
@@ -53,6 +54,7 @@ export class AnomalyService {
     private readonly gateway: ChatGateway,
     private readonly push: PushService,
     private readonly solo: SoloService,
+    private readonly live: LiveService,
   ) {}
 
   /** 한 바퀴 돌립니다. 배치(스케줄러)와 테스트에서 부릅니다 */
@@ -94,6 +96,7 @@ export class AnomalyService {
     let opened = 0;
     const inZone = await this.usersInsideSafeZone(userIds);
     const prefsById = await this.alertSettings(userIds);
+    const responses = await this.checkResponses(statuses.filter((s) => userById.has(s.userId)), now);
 
     for (const status of statuses) {
       const user = userById.get(status.userId);
@@ -101,7 +104,9 @@ export class AnomalyService {
       if (!user) continue;
 
       const prefs: AlertPrefs = alertPrefsFor(prefsById.get(status.userId), user.single_household);
-      const found = detect(status, now, prefs).filter(
+      const response = responses.get(status.userId);
+      const checked = { ...status, responseChecked: !!response, noResponseSince: response?.noResponseSince ?? null };
+      const found = detect(checked, now, prefs).filter(
         // 10-30 확정: 집 등 안심존 안에 있으면 "오래 안 움직임"은 보내지 않습니다 (배터리·신호 두절은 그대로).
         // 1인 가구는 집에서 안 움직이는 게 바로 위험 신호라 그대로 둡니다
         (d) => user.single_household || !inZone.has(status.userId) || !LONG_STAY_TRACKS.has(d.track),
@@ -190,6 +195,29 @@ export class AnomalyService {
     } else if (detection.track === 'battery' && detection.stage === 'low') {
       await this.solo.notifyAgencies(userId, `[라무핀] ${nickname}님의 휴대폰 배터리가 ${ANOMALY_RULES.lowBatteryPercent}% 이하예요. 곧 연락이 끊길 수 있어요.`, '배터리 기관');
     }
+  }
+
+  /**
+   * 확인 푸시 (12-15 대표 결정: 상시 깨우지 않고 필요할 때만, 응답없음부터 위험 신호 계산).
+   * 새 엔진 앱인데 통신이 '갱신 지연'(생존 주기 × 2)을 넘긴 사람에게 확인 푸시를 보냅니다.
+   * 답을 기다리는 푸시가 있는 사람만 돌려줍니다 — 그 사람은 응답없음이 된 때부터 두절 단계를 셉니다.
+   * 푸시를 보낼 수 없는 사람(토큰 없음·옛 앱)은 빠지고, 예전처럼 마지막 통신부터 셉니다
+   */
+  private async checkResponses(statuses: { userId: string; lastContactAt?: Date; lastMeasuredAt: Date; engineHeartbeatSec?: number | null }[], now: Date) {
+    const engineUsers = statuses.filter((s) => s.engineHeartbeatSec);
+    const ids = engineUsers.map((s) => s.userId);
+    const pending = await this.live.pendingSince(ids);
+    for (const s of engineUsers) {
+      if (pending.has(s.userId)) continue;
+      const last = Math.max(s.lastMeasuredAt.getTime(), s.lastContactAt?.getTime() ?? 0);
+      if (now.getTime() - last < (s.engineHeartbeatSec ?? 0) * 2 * 1000) continue;
+      const sent = await this.live.check(s.userId, now.getTime()).catch(() => 0);
+      if (sent > 0) pending.set(s.userId, now.getTime());
+    }
+    const noResponse = await this.live.noResponseSince([...pending.keys()], now.getTime());
+    const out = new Map<string, { noResponseSince: Date | null }>();
+    for (const id of pending.keys()) out.set(id, { noResponseSince: noResponse.get(id) ?? null });
+    return out;
   }
 
   /** 기준을 바꾼 사람이 있으면 그만큼 넓혀서 가져옵니다. 안 넓히면 그 사람은 영영 안 잡힙니다 */

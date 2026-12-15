@@ -18,6 +18,11 @@ import { EngineMetrics } from './engine-metrics.js';
  *
  * 푸시 남용 방지 (10장): 같은 사람에게 최소 1분 간격, 시간당 10회까지.
  * 폰이 응답(LIVE 좌표)을 보내고 있으면 다시 보내지 않습니다.
+ *
+ * 응답없음 (12-15 대표 결정, 2차 측정 보고서 답변):
+ *   - 푸시를 보낸 뒤 60초 안에 폰에서 아무 통신(위치·생존 신호)도 없으면 '응답없음' 입니다
+ *   - 친구가 아무도 안 볼 때는 상시 깨우지 않습니다. 대신 통신이 '갱신 지연'(생존 주기 × 2)을 넘기면
+ *     이상징후 감시가 확인 푸시(check)를 한 번 보내고, 응답없음이 된 때부터 신호 두절 단계를 셉니다
  */
 
 /** 같은 사람에게 LIVE 요청 푸시를 보내는 최소 간격 */
@@ -30,6 +35,15 @@ const ackKey = (userId: string) => `loc:live:ack:${userId}`;
 const requestedKey = (userId: string) => `loc:live:req:${userId}`;
 const gapKey = (userId: string) => `loc:live:gap:${userId}`;
 const hourKey = (userId: string, hour: number) => `loc:live:hour:${userId}:${hour}`;
+/** 답을 기다리는 푸시를 처음 보낸 시각(ms). 폰에서 무엇이든 오면 지웁니다 */
+const pendingKey = (userId: string) => `loc:check:pending:${userId}`;
+/** 확인 푸시를 너무 자주 보내지 않게 (응답 없는 폰에 5분마다 보내지 않음) */
+const checkSentKey = (userId: string) => `loc:check:sent:${userId}`;
+
+/** 푸시를 보내고 이만큼 지나도 폰에서 아무것도 안 오면 응답없음 (12-15 대표 결정) */
+export const NO_RESPONSE_AFTER_MS = 60_000;
+/** 응답 없는 폰에 확인 푸시를 다시 보내는 간격 */
+export const CHECK_RESEND_SEC = 15 * 60;
 
 @Injectable()
 export class LiveService implements OnModuleInit {
@@ -62,9 +76,48 @@ export class LiveService implements OnModuleInit {
     await this.redis.set(liveKey(targetId), String(now + durationSec * 1000), 'PX', durationSec * 1000);
     await this.redis.set(requestedKey(targetId), String(now), 'EX', 600);
     const sent = await this.push.sendEngineSignal(targetId, { type: 'live', durationSec: String(durationSec), intervalSec: String(params.liveIntervalSec) });
+    if (sent > 0) await this.redis.set(pendingKey(targetId), String(now), 'NX');
     await this.metrics.add(targetId, { livePush: 1 });
     this.logger.log(`LIVE 요청 user=${targetId} 기기 ${sent}대`);
     return sent > 0;
+  }
+
+  /**
+   * 확인 푸시: 통신이 끊긴 것 같을 때 폰을 한 번 깨워 봅니다 (이상징후 감시가 부름).
+   * 앱은 LIVE 요청과 똑같이 받아 위치·배터리를 바로 보내고, 보는 사람이 없다는 응답을 받으면 곧 끝냅니다.
+   * 그래서 예전 엔진 앱(1.0.4~)도 따로 고치지 않아도 답합니다.
+   * @returns 푸시를 받은 기기 수. 0 이면 확인할 수 없음 (토큰 없음·너무 자주 보냄)
+   */
+  async check(targetId: string, now = Date.now()): Promise<number> {
+    const due = await this.redis.set(checkSentKey(targetId), String(now), 'EX', CHECK_RESEND_SEC, 'NX');
+    if (due !== 'OK') return 0;
+    const params = await this.location.engineParamsFor(targetId);
+    const sent = await this.push.sendEngineSignal(targetId, { type: 'live', reason: 'check', durationSec: '60', intervalSec: String(params.liveIntervalSec) });
+    if (sent > 0) await this.redis.set(pendingKey(targetId), String(now), 'NX');
+    await this.metrics.add(targetId, { checkPush: 1 });
+    this.logger.log(`확인 푸시 user=${targetId} 기기 ${sent}대`);
+    return sent;
+  }
+
+  /** 답을 기다리는 푸시가 있는지 (응답없음 전 60초 포함) */
+  async pendingSince(userIds: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (userIds.length === 0) return out;
+    const values = await this.redis.mget(userIds.map(pendingKey));
+    userIds.forEach((id, i) => {
+      const v = Number(values[i] ?? 0);
+      if (v > 0) out.set(id, v);
+    });
+    return out;
+  }
+
+  /** 응답없음이 된 시각 (푸시 + 60초). 아직 60초가 안 됐거나 답했으면 없음 */
+  async noResponseSince(userIds: string[], now = Date.now()): Promise<Map<string, Date>> {
+    const out = new Map<string, Date>();
+    for (const [id, requested] of await this.pendingSince(userIds)) {
+      if (now - requested >= NO_RESPONSE_AFTER_MS) out.set(id, new Date(requested + NO_RESPONSE_AFTER_MS));
+    }
+    return out;
   }
 
   /** 1분 간격·시간당 10회 (설계서 10장 푸시 남용 방지) */
@@ -85,6 +138,8 @@ export class LiveService implements OnModuleInit {
    * @returns 폰에 돌려줄 값: 보는 사람이 있는지, LIVE 를 언제까지 유지할지
    */
   async onUpload(userId: string, liveEvents: number, now = Date.now()): Promise<{ watched: boolean; liveUntil: string | null }> {
+    // 무엇이든 왔으면 응답한 것입니다 (응답없음 해제, 다음 확인 푸시도 바로 보낼 수 있게)
+    await this.redis.del(pendingKey(userId), checkSentKey(userId));
     const watched = await this.gateway.hasWatchers(userId);
     if (liveEvents > 0) {
       const first = await this.redis.set(ackKey(userId), '1', 'EX', 30, 'GET');

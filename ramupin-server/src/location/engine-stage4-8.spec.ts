@@ -76,6 +76,15 @@ describe('친구 목록 상태 (설계서 11장)', () => {
     expect(contactStatus(loc, contact(121, 'HEARTBEAT'), threshold, now)?.contactState).toBe('no_contact');
   });
 
+  it('확인 푸시에 60초 안에 답이 없으면 no_response (12-15 대표 결정), 2시간 넘으면 no_contact 가 먼저', () => {
+    const s = contactStatus(loc, contact(40, 'HEARTBEAT'), threshold, now, minutesAgo(5));
+    expect(s?.contactState).toBe('no_response');
+    expect(s?.noResponseSince).toBe(minutesAgo(5).toISOString());
+    expect(contactStatus(loc, contact(121, 'HEARTBEAT'), threshold, now, minutesAgo(5))?.contactState).toBe('no_contact');
+    // 응답없음 뒤에 연락이 왔으면 (키가 아직 남아 있어도) 응답한 것
+    expect(contactStatus(loc, contact(1, 'HEARTBEAT'), threshold, now, minutesAgo(5))?.contactState).toBe('ok');
+  });
+
   it('배터리 부족 신호', () => {
     expect(contactStatus(loc, contact(1, 'LOW_BATTERY'), threshold, now)?.contactState).toBe('low_battery');
   });

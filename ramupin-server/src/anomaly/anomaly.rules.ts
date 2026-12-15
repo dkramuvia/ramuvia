@@ -157,6 +157,13 @@ export interface StatusSnapshot {
   lastContactAt?: Date;
   /** 새 위치 엔진의 생존 신호 주기(초). 두절 첫 단계를 '갱신 지연'(주기 × 2)보다 이르게 울리지 않습니다 */
   engineHeartbeatSec?: number | null;
+  /**
+   * 확인 푸시로 응답을 확인하는 사람인지 (새 엔진 + 푸시 받을 기기 있음, 12-15 대표 결정).
+   * true 면 신호 두절은 마지막 통신이 아니라 **응답없음이 된 때부터** 셉니다
+   */
+  responseChecked?: boolean;
+  /** 확인 푸시에 60초 안에 답이 없었던 때. 답했거나 아직 확인 전이면 없음 */
+  noResponseSince?: Date | null;
   lastBattery: number | null;
   lastCharging: boolean | null;
   fixedSince: Date;
@@ -187,10 +194,16 @@ export function detect(status: StatusSnapshot, now: Date, prefs: AlertPrefs = DE
   // ── 신호 두절: 마지막 배터리가 20% 이상일 때만. 그보다 낮으면 그냥 방전으로 봅니다
   // 새 엔진은 생존 신호가 30분마다라, '갱신 지연'(주기 × 2) 전 단계는 울리지 않습니다 (설계서 7장 STALE_THRESHOLD)
   const staleMinutes = status.engineHeartbeatSec ? (status.engineHeartbeatSec * 2) / 60 : 0;
-  const noSignalStage = stageFor(
-    ANOMALY_RULES.noSignal.filter((s) => s.afterMinutes >= staleMinutes),
-    sinceLastPoint,
-  );
+  // 12-15 대표 결정: 확인 푸시를 받을 수 있는 사람은 '응답없음' 이 된 때부터 단계를 셉니다.
+  // 폰이 잠들어 있을 뿐이면 푸시에 답하므로 헛경보가 줄어듭니다. 응답없음 전에는 두절로 보지 않습니다
+  const noSignalStage = status.responseChecked
+    ? status.noResponseSince
+      ? stageFor(ANOMALY_RULES.noSignal, minutes(status.noResponseSince))
+      : null
+    : stageFor(
+        ANOMALY_RULES.noSignal.filter((s) => s.afterMinutes >= staleMinutes),
+        sinceLastPoint,
+      );
   if (noSignalStage !== null) {
     if (battery != null && battery >= ANOMALY_RULES.noSignalMinBatteryPercent) {
       // 끊기기 전 마지막 점까지 한자리에 있던 시간. 둘 다 끊긴 뒤로는 안 바뀌므로 단계가 올라가도 갈래가 그대로입니다

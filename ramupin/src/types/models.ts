@@ -120,7 +120,9 @@ export interface Friend {
    * 새 위치 엔진은 머무는 동안 위치를 보내지 않으므로, 위치 시각이 아니라 이것으로 '오래됨' 을 판단합니다
    */
   lastContactAt?: string;
-  contactState?: 'ok' | 'stale' | 'no_contact' | 'low_battery' | 'sharing_off';
+  contactState?: 'ok' | 'stale' | 'no_contact' | 'low_battery' | 'sharing_off' | 'no_response';
+  /** 확인 푸시에 60초 안에 답이 없었던 때 (contactState 가 no_response 일 때, 12-15 대표 결정) */
+  noResponseSince?: string;
   /** 친구 폰 권한이 '항상 허용' 아님·정확한 위치 꺼짐 → 정확도 낮음 */
   lowAccuracy?: boolean;
   /** 이동 수단 (WALKING · RUNNING · CYCLING · VEHICLE) */

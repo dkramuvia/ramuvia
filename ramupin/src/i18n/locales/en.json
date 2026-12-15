@@ -71,6 +71,8 @@
     "statusRunning": "Running",
     "statusCycling": "Cycling",
     "statusStale": "Checked {{ago}}",
+    "statusNoResponse": "No response",
+    "statusNoResponseAgo": "No response · last heard {{ago}}",
     "statusNoContact": "Needs a check-in",
     "statusNoContactBattery": "Needs a check-in · battery was {{battery}}%",
     "statusLowBattery": "Low battery · may go offline soon",

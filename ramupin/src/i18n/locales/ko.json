@@ -71,6 +71,8 @@
     "statusRunning": "달려서 이동중",
     "statusCycling": "자전거로 이동중",
     "statusStale": "{{ago}} 확인",
+    "statusNoResponse": "응답없음",
+    "statusNoResponseAgo": "응답없음 · 마지막 연락 {{ago}}",
     "statusNoContact": "연락 확인 필요",
     "statusNoContactBattery": "연락 확인 필요 · 배터리 {{battery}}%였음",
     "statusLowBattery": "배터리 부족 · 곧 연락이 끊길 수 있음",

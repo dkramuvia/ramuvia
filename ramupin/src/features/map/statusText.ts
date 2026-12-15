@@ -103,6 +103,11 @@ function movementText(input: StatusInput): MovementStatus | null {
     const text = battery != null ? i18n.t('map.statusNoContactBattery', { battery }) : i18n.t('map.statusNoContact');
     return { text, kind: 'staying', outdated: true };
   }
+  // 푸시로 깨웠는데 60초 안에 답이 없음 (12-15 대표 결정). 마지막으로 연락된 때를 붙입니다
+  if (contactState === 'no_response') {
+    const text = lastContactAt ? i18n.t('map.statusNoResponseAgo', { ago: formatRelativeTime(lastContactAt) }) : i18n.t('map.statusNoResponse');
+    return { text, kind: 'staying', outdated: true };
+  }
   if (contactState === 'stale' && lastContactAt) return { text: i18n.t('map.statusStale', { ago: formatRelativeTime(lastContactAt) }), kind: 'staying', outdated: true };
   if (contactState === 'low_battery') return { text: i18n.t('map.statusLowBattery'), kind: 'staying', outdated: true };
   const stopped = stoppedSinceLastMove(input);

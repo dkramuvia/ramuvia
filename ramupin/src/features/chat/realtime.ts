@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
 
 import { toChatMessage } from '@/api/endpoints/chat';
@@ -22,8 +23,18 @@ import type { ChatMessage } from '@/types/models';
 /**
  * 실시간 연결 (WBS 7.5).
  * 로그인 상태면 서버에 붙어서 새 메시지를 바로 받습니다. 앱이 꺼져 있을 때는 푸시 알림(다음 단계).
+ *
+ * 12-15 대표 결정 (2차 측정 보고서 답변 4번): 앱을 안 볼 때는 연결을 끊습니다.
+ * 백그라운드에서 5분마다 연결 유지 신호가 오가며 폰을 깨웠기 때문입니다. 그동안 채팅·알림·친구 위치 확인은 푸시로 받고,
+ * 앱을 다시 열면 바로 다시 붙어서 놓친 것을 한 번에 받아 옵니다.
  */
 let socket: Socket | null = null;
+/** 지금 보고 있는 친구들. 다시 연결되면 서버에 다시 알립니다 (끊긴 동안 서버가 잊음) */
+let watchedIds: string[] = [];
+/** 지금 연결에 쓴 토큰. 토큰이 바뀌면 다시 붙습니다 */
+let socketToken: string | null = null;
+/** 백그라운드로 간 뒤 이만큼 지나면 끊습니다. 잠깐 다른 앱을 보고 오는 정도는 그대로 둡니다 */
+const BACKGROUND_CLOSE_MS = 30_000;
 
 interface ServerSos {
   sosId?: string;
@@ -73,9 +84,14 @@ function addMessage(message: ChatMessage) {
 
 function connect(token: string) {
   socket?.close();
+  socketToken = token;
   socket = io(env.wsUrl, { path: '/ws', transports: ['websocket'], auth: { token }, reconnectionDelayMax: 10_000 });
 
   socket.on('connect_error', (error) => __DEV__ && console.log('[realtime] 연결 오류', String(error)));
+  // 다시 붙을 때마다 보고 있던 친구를 다시 알립니다 (백그라운드에서 끊었다 다시 붙거나, 네트워크가 끊겼다 붙은 경우)
+  socket.on('connect', () => {
+    if (watchedIds.length > 0) socket?.emit('watch', { userIds: watchedIds });
+  });
   socket.on('message', (payload: ServerMessage) => addMessage(toChatMessage(payload)));
   // 상대가 방을 읽으면 내 메시지의 "읽음" 을 바로 바꿉니다 (보완 4.18)
   socket.on('read', ({ roomId }: { roomId: string }) => {
@@ -213,29 +229,57 @@ function connect(token: string) {
  * 서버가 그 친구들 폰에만 촘촘한 수집을 켜라고 알리고, 화면을 닫으면 되돌립니다.
  */
 export function watchFriends(userIds: string[]) {
-  socket?.emit('watch', { userIds });
+  watchedIds = userIds;
+  if (socket?.connected) socket.emit('watch', { userIds });
 }
 
 export function unwatchFriends() {
+  watchedIds = [];
   socket?.emit('unwatch');
 }
 
 export function disconnectRealtime() {
   socket?.close();
   socket = null;
+  socketToken = null;
+}
+
+/** 백그라운드에서 끊긴 동안 놓친 것을 받아 옵니다 (채팅방·메시지·친구·기록·알림 등 화면에 걸린 것 전부) */
+function catchUp() {
+  void queryClient.invalidateQueries();
 }
 
 /** 루트 레이아웃에서 한 번 호출 */
 export function useRealtime() {
   const accessToken = useAuthStore((s) => s.accessToken);
   const enabled = isLive('chat') && !!accessToken && accessToken !== 'dev-token';
+  // 'inactive'(알림창을 내림 등)는 앞에 있는 것으로 봅니다. 홈으로 나가면 'background'
+  const [background, setBackground] = useState(() => AppState.currentState === 'background');
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => setBackground(state === 'background'));
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (!enabled || !accessToken) {
       disconnectRealtime();
       return;
     }
-    connect(accessToken);
-    return () => disconnectRealtime();
-  }, [enabled, accessToken]);
+    if (background) {
+      // 앱을 안 보면 잠시 뒤 끊습니다 (12-15 대표 결정)
+      const timer = setTimeout(disconnectRealtime, BACKGROUND_CLOSE_MS);
+      return () => clearTimeout(timer);
+    }
+    // 앞으로 왔음: 끊겨 있었으면 바로 다시 붙고, 그동안 놓친 것을 받아 옵니다.
+    // 토큰만 바뀌었으면(갱신·다른 계정) 새 토큰으로 다시 붙습니다
+    if (!socket) {
+      connect(accessToken);
+      catchUp();
+    } else if (socketToken !== accessToken) {
+      connect(accessToken);
+    }
+  }, [enabled, accessToken, background]);
+
+  useEffect(() => () => disconnectRealtime(), []);
 }

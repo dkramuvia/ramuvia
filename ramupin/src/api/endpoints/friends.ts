@@ -92,6 +92,7 @@ export const friendsApi = {
       theirShareLevel: f.theirShareLevel ?? undefined,
       lastContactAt: f.lastContactAt ?? undefined,
       contactState: f.contactState ?? undefined,
+      noResponseSince: f.noResponseSince ?? undefined,
       lowAccuracy: f.lowAccuracy ?? undefined,
       motionState: f.motionState ?? undefined,
       heading: f.heading ?? undefined,

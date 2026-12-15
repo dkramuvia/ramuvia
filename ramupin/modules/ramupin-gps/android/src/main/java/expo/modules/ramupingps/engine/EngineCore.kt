@@ -621,6 +621,9 @@ class EngineCore(private val host: EngineHost) {
     if (!wasLive) {
       lastLiveSentAt = 0
       host.applyLocationRequest()
+      // 푸시에 바로 답합니다: GPS 를 기다리지 않고 지금 위치(저전력)를 먼저 한 번 보냅니다.
+      // 서버는 60초 안에 아무것도 안 오면 '응답없음' 으로 봅니다 (12-15 대표 결정)
+      host.requestSingleFix()
       log("LIVE 시작 ($reason, ${liveIntervalSec}초 간격, ${(liveUntil - host.now()) / 1000}초)")
     }
     host.changed()

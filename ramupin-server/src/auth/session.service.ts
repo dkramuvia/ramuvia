@@ -110,7 +110,7 @@ export class SessionService {
     const refreshExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 86_400_000);
     const deviceKey = randomBytes(32).toString('base64url');
 
-    const { replaced, oldTokens } = await this.db.transaction().execute(async (trx) => {
+    const { replaced, oldTokens, switchedFrom } = await this.db.transaction().execute(async (trx) => {
       // 같은 사용자가 동시에 두 기기에서 로그인하면 여기서 줄을 섭니다
       await trx.selectFrom('member.users').select('id').where('id', '=', userId).forUpdate().executeTakeFirstOrThrow();
       const now = new Date();
@@ -164,8 +164,23 @@ export class SessionService {
         })
         .execute();
 
+      // 같은 폰에서 다른 계정으로 로그인하면 그 폰의 이전 계정 세션을 끊습니다.
+      // 이전 계정의 위치 엔진 토큰도 함께 막혀(401) 남의 계정으로 위치가 올라가지 않습니다 (12-19 주행 시험 계정 섞임)
+      const switchedFrom = (
+        await trx
+          .updateTable('member.sessions')
+          .set({ revoked_at: now, revoke_reason: 'logout' })
+          .where('revoked_at', 'is', null)
+          .where('user_id', '!=', userId)
+          .where('device_id', 'in', (eb) =>
+            eb.selectFrom('member.devices').select('id').where('installation_id', '=', device.installationId).where('user_id', '!=', userId),
+          )
+          .returning('user_id')
+          .execute()
+      ).map((r) => r.user_id);
+
       const others = revoked.filter((r) => r.device_id !== deviceRow.id);
-      if (others.length === 0) return { replaced: undefined, oldTokens: [] as { token: string; language: string }[] };
+      if (others.length === 0) return { replaced: undefined, oldTokens: [] as { token: string; language: string }[], switchedFrom };
       const old = await trx
         .selectFrom('member.devices')
         .select(['model', 'platform'])
@@ -177,10 +192,15 @@ export class SessionService {
       return {
         replaced: { model: old?.model ?? null, platform: old?.platform ?? 'unknown' } as ReplacedDevice,
         oldTokens: tokens,
+        switchedFrom,
       };
     });
 
     await this.cacheActive(userId, sessionId, ACTIVE_CACHE_SEC);
+    for (const other of new Set(switchedFrom)) {
+      this.logger.log(`user ${other}: 같은 폰에서 다른 계정(${userId})이 로그인해 세션을 끊음`);
+      await this.cacheActive(other, NO_SESSION, ACTIVE_CACHE_SEC);
+    }
     if (replaced) {
       this.logger.log(`user ${userId}: 다른 기기 세션을 끊고 새 기기로 로그인`);
       await this.push

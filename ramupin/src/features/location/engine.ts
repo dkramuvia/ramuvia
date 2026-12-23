@@ -33,6 +33,21 @@ function hasRealToken() {
   return !!token && token !== 'dev-token';
 }
 
+/** 지금 로그인한 사용자 ID (access token 의 sub, 없으면 저장된 사용자) */
+function currentUserId(): string | undefined {
+  const { accessToken, user } = useAuthStore.getState();
+  try {
+    const part = accessToken?.split('.')[1];
+    if (part) {
+      const sub = (JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: string }).sub;
+      if (sub) return sub;
+    }
+  } catch {
+    // 토큰을 못 읽으면 저장된 사용자
+  }
+  return user?.id;
+}
+
 let syncing: Promise<boolean> | null = null;
 
 /**
@@ -43,6 +58,9 @@ export function syncEngine(force = false): Promise<boolean> {
   if (!engine || !hasRealToken()) return Promise.resolve(false);
   syncing ??= (async () => {
     try {
+      // 먼저 계정을 알려 줍니다. 다른 계정의 토큰이면 엔진이 버리고(hasToken=false) 아래에서 새로 받습니다
+      const accountId = currentUserId();
+      if (accountId) engine.engineConfigure({ accountId });
       const status = engine.engineStatus();
       const at = Number((await Storage.getItem(TOKEN_AT_KEY)) ?? 0);
       const due = force || !status.hasToken || status.tokenRejected || Date.now() - at > TOKEN_REFRESH_MS;

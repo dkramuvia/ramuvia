@@ -6,6 +6,7 @@ import { env, isLive } from '@/config/env';
 import { useAuthStore } from '@/stores/authStore';
 import { getDeviceInput } from './device';
 import { applyLoginResult, restoreSession, type LoginOutcome } from './session';
+import { secureStorage } from './secureStorage';
 
 export type DevSessionState = 'idle' | 'connecting' | 'connected' | 'verify' | 'failed';
 
@@ -25,6 +26,28 @@ function fallbackToMock() {
   const store = useAuthStore.getState();
   store.signIn('dev-token', mockMe);
   store.completeOnboarding();
+}
+
+const RETRY_MS = 15_000;
+const RETRY_MAX = 40;
+
+/**
+ * 저장된 로그인이 있는데 통신이 안 돼 복원하지 못했을 때 (주행 중 신호 약함 등).
+ * 서버가 세션을 끊은 경우가 아니면 refresh token 이 남아 있으므로, 로그인 화면을 보여 주는 동안
+ * 뒤에서 다시 복원해 봅니다. 되면 저절로 원래 계정으로 들어갑니다.
+ * 12-19 주행 시험: 로그인 화면으로 튕겨 급하게 다른 계정으로 로그인 → 계정이 섞임
+ */
+async function retryRestoreLater() {
+  if (!(await secureStorage.get('refreshToken').catch(() => null))) return;
+  let tries = 0;
+  const tick = async () => {
+    // 그 사이 직접 로그인했거나 로그아웃(토큰 삭제)됐으면 그만
+    if (useAuthStore.getState().accessToken) return;
+    if (!(await secureStorage.get('refreshToken').catch(() => null))) return;
+    if (await restoreSession().catch(() => false)) return;
+    if (++tries < RETRY_MAX) setTimeout(() => void tick(), RETRY_MS);
+  };
+  setTimeout(() => void tick(), RETRY_MS);
 }
 
 /**
@@ -63,10 +86,12 @@ export function useDevServerSession(): DevSessionState {
         }
         if (!env.devSkipAuth) {
           finish('idle');
+          void retryRestoreLater();
           return;
         }
         finish((await devServerLogin()) === 'signed-in' ? 'connected' : 'verify');
       } catch (error) {
+        if (!env.devSkipAuth) void retryRestoreLater();
         if (finish('failed')) {
           console.warn('[session] 로그인 복원 실패', String(error));
           if (env.devSkipAuth) fallbackToMock();

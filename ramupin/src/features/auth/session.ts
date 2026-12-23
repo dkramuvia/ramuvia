@@ -11,7 +11,7 @@ import { unregisterPush } from '@/features/notifications/push';
 import { useDeviceRestoreStore } from './deviceRestore';
 import { getInstallationId } from './device';
 import { secureStorage } from './secureStorage';
-import { stopEngine } from '@/features/location/engine';
+import { stopEngine, syncEngine } from '@/features/location/engine';
 
 /**
  * 로그인 세션 (기기 1대 로그인 규칙).
@@ -48,6 +48,8 @@ export async function applyLoginResult(result: LoginResult): Promise<LoginOutcom
   store.signIn(result.accessToken, user);
   store.completeOnboarding();
   useSignUpStore.getState().reset();
+  // 위치 엔진이 이전 계정 토큰으로 돌고 있으면 바로 이 계정으로 바꿉니다 (12-19 계정 섞임)
+  void syncEngine();
   return 'signed-in';
 }
 
@@ -60,6 +62,7 @@ export async function restoreSession(): Promise<boolean> {
   const store = useAuthStore.getState();
   store.signIn(token, user);
   store.completeOnboarding();
+  void syncEngine();
   return true;
 }
 

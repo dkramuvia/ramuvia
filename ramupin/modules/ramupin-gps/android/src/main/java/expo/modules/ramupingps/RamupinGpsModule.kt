@@ -75,6 +75,20 @@ class RamupinGpsModule : Module() {
      */
     Function("engineConfigure") { config: Map<String, Any?> ->
       val store = EngineStore(context)
+      // 계정이 바뀌었으면 이전 계정의 토큰과 아직 안 보낸 위치를 버립니다.
+      // 12-19 주행 시험: 로그인 화면으로 튕긴 뒤 다른 계정으로 로그인했는데 엔진이 이전 계정 토큰으로 계속 올림.
+      // 계정 기록이 없던 옛 설치는 누구 토큰인지 모르므로 한 번 버리고 새로 받습니다
+      (config["accountId"] as? String)?.takeIf { it.isNotEmpty() }?.let { id ->
+        val prev = store.accountId
+        if (prev != id) {
+          if (prev != null || store.token != null) {
+            store.token = null
+            store.tokenRejected = false
+            EngineQueue(context).clear()
+          }
+          store.accountId = id
+        }
+      }
       (config["apiBase"] as? String)?.let { store.apiBase = it.trimEnd('/') }
       (config["token"] as? String)?.let {
         if (it != store.token) store.tokenRejected = false

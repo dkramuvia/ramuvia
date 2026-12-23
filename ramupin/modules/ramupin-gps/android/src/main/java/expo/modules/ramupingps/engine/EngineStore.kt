@@ -26,6 +26,11 @@ class EngineStore(context: Context) {
     get() = prefs.getString("apiBase", null)
     set(v) = prefs.edit().putString("apiBase", v).apply()
 
+  /** 토큰을 받은 계정 (사용자 ID). 다른 계정이 로그인하면 토큰·대기열을 버립니다 (12-19 계정 섞임) */
+  var accountId: String?
+    get() = prefs.getString("accountId", null)
+    set(v) = prefs.edit().putString("accountId", v).apply()
+
   var token: String?
     get() = prefs.getString("token", null)
     set(v) = prefs.edit().putString("token", v).apply()

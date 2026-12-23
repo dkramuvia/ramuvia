@@ -22,6 +22,8 @@ declare class RamupinGpsModule extends NativeModule<{ onEngineStatus: (status: E
   // 위치 엔진 (위치수집 설계서 v1.0, 12-09). 옛 빌드에는 없습니다
   engineAvailable?(): boolean;
   engineConfigure(config: {
+    /** 로그인한 사용자 ID. 바뀌면 이전 계정의 토큰·대기열을 버립니다 */
+    accountId?: string;
     apiBase?: string;
     token?: string;
     params?: Record<string, number>;

@@ -78,6 +78,8 @@ class EngineCore(private val host: EngineHost) {
   private var lowAccBest: Fix? = null
   private var boostUntil = 0L
   private var departAt = 0L
+  /** 다음 묶음 전송 시각 (벽시계). 0 = 없음 */
+  private var batchDueAt = 0L
 
   // STOP_CHECK (부록 5장)
   private var stopCenter: Fix? = null
@@ -131,6 +133,7 @@ class EngineCore(private val host: EngineHost) {
     stopCenter = null
     retryWaiting = false
     for (t in EngineTimer.values()) host.cancel(t)
+    batchDueAt = 0
     host.setGeofence(null, 0.0)
     host.hold(0)
     host.applyLocationRequest()
@@ -185,6 +188,8 @@ class EngineCore(private val host: EngineHost) {
       host.enqueuePoint(fix, "LIVE", true)
       if (state == EngineState.MOVING && good) markSent(fix, headingOf(fix))
     }
+
+    flushBatchIfDue()
 
     when (state) {
       EngineState.MOTION_CHECK -> if (good) onMotionCheckFix(fix)
@@ -368,7 +373,7 @@ class EngineCore(private val host: EngineHost) {
     // 출발은 묶지 않고 즉시 (설계서 4.2)
     host.enqueuePoint(fix, "DEPART", true)
     markSent(fix, headingOf(fix))
-    host.schedule(EngineTimer.BATCH, p.batchIntervalSec * 1000)
+    scheduleBatch()
     host.applyLocationRequest()
     log("출발 ($reason)")
   }
@@ -540,6 +545,7 @@ class EngineCore(private val host: EngineHost) {
     if (fromStop || stationarySince == null) stationarySince = host.now()
     host.cancel(EngineTimer.STOP_CONFIRM)
     host.cancel(EngineTimer.BATCH)
+    batchDueAt = 0
     host.cancel(EngineTimer.BOOST_END)
     host.hold(0)
     val a = anchor
@@ -549,6 +555,23 @@ class EngineCore(private val host: EngineHost) {
   }
 
   // ───────────────────────── 타이머 ─────────────────────────
+
+  /**
+   * 묶음 타이머. Handler 타이머는 폰이 잠든 동안 멈추는 시계(uptime)라 15분이 20~35분으로 밀렸습니다
+   * (12-19 주행 시험, 서버 수신 기록). 그래서 벽시계 시각도 적어 두고, 좌표·생존 신호가 올 때 지났으면 바로 보냅니다
+   */
+  private fun scheduleBatch() {
+    batchDueAt = host.now() + p.batchIntervalSec * 1000
+    host.schedule(EngineTimer.BATCH, p.batchIntervalSec * 1000)
+  }
+
+  private fun flushBatchIfDue() {
+    if (batchDueAt == 0L || host.now() < batchDueAt) return
+    if (state != EngineState.MOVING && state != EngineState.STOP_CHECK) return
+    host.enqueueEvent(FLUSH_ONLY, true)
+    scheduleBatch()
+    log("묶음 전송 (타이머 늦음, 시각으로 보냄)")
+  }
 
   fun onTimer(timer: EngineTimer) {
     when (timer) {
@@ -564,7 +587,7 @@ class EngineCore(private val host: EngineHost) {
       EngineTimer.STOP_CONFIRM -> if (state == EngineState.STOP_CHECK) arrive()
       EngineTimer.BATCH -> if (state == EngineState.MOVING || state == EngineState.STOP_CHECK) {
         host.enqueueEvent(FLUSH_ONLY, true)
-        host.schedule(EngineTimer.BATCH, p.batchIntervalSec * 1000)
+        scheduleBatch()
       }
       EngineTimer.LIVE_END -> if (liveReason != null && host.now() >= liveUntil - 500) stopLive("최대 시간")
       EngineTimer.BOOST_END -> host.applyLocationRequest()
@@ -654,6 +677,7 @@ class EngineCore(private val host: EngineHost) {
   /** 생존 신호 시각 (알람). 정지 지점이 없으면 한 번 측정합니다 */
   fun onHeartbeat() {
     if (state == EngineState.OFF) return
+    flushBatchIfDue()
     host.enqueueEvent("HEARTBEAT", true)
     if (state == EngineState.STATIONARY && anchor == null) host.requestSingleFix()
     // 이동 확인·정지 확인이 타이머를 놓쳐 멈춰 있으면 정리합니다 (안드로이드가 프로세스를 재운 경우)
@@ -782,7 +806,7 @@ class EngineCore(private val host: EngineHost) {
       EngineState.MOTION_CHECK -> if (retryWaiting) host.schedule(EngineTimer.MOTION_RETRY, 60_000)
         else host.schedule(EngineTimer.MOTION_TIMEOUT, max(1_000, checkStartedAt + p.motionCheckTimeoutSec * 1000 - now))
       EngineState.STOP_CHECK -> host.schedule(EngineTimer.STOP_CONFIRM, max(1_000, stopStartedAt + confirmSec() * 1000 - now))
-      EngineState.MOVING -> host.schedule(EngineTimer.BATCH, p.batchIntervalSec * 1000)
+      EngineState.MOVING -> scheduleBatch()
       EngineState.STATIONARY -> anchor?.let { host.setGeofence(it, p.stationaryGeofenceRadiusM) } ?: host.requestSingleFix()
       EngineState.OFF -> Unit
     }

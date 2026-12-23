@@ -19,6 +19,7 @@ import { gpsSignal, type GpsSignal } from '@/features/location/signal';
 import { getActivity } from '../../../modules/ramupin-gps';
 import { stayedSince } from '@/features/location/backgroundTask';
 import { recentMovement } from '@/features/location/movementState';
+import { useEngineStatus } from '@/features/location/engine';
 import { useAreaName } from '@/features/location/useAreaName';
 import { useLocationUpload } from '@/features/location/useLocationUpload';
 import { useMyLocation } from '@/features/location/useMyLocation';
@@ -218,7 +219,24 @@ export default function MapScreen() {
   };
   useLocationUpload(location);
   // 기기 배터리 (-1 = 알 수 없음 → 프로필 값 사용)
-  const deviceBattery = Battery.useBatteryLevel();
+  const watchedBattery = Battery.useBatteryLevel();
+  // 앱이 뒤에 있는 동안 바뀐 잔량은 이벤트가 안 와서, 돌아오면 직접 다시 읽습니다 (12-19 내 마커 91% · 실제 33%, codex P4)
+  // 다시 읽은 값은 그 뒤 이벤트 값이 바뀌기 전까지만 씁니다 (seenWatched = 읽을 때의 이벤트 값)
+  const [resumed, setResumed] = useState<{ level: number; seenWatched: number } | null>(null);
+  const watchedRef = useRef(watchedBattery);
+  useEffect(() => {
+    watchedRef.current = watchedBattery;
+  }, [watchedBattery]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void Battery.getBatteryLevelAsync()
+        .then((level) => setResumed({ level, seenWatched: watchedRef.current }))
+        .catch(() => undefined);
+    });
+    return () => sub.remove();
+  }, []);
+  const deviceBattery = resumed && resumed.seenWatched === watchedBattery ? resumed.level : watchedBattery;
   const myBattery = deviceBattery >= 0 ? Math.round(deviceBattery * 100) : me?.batteryLevel;
   const areaName = useAreaName(location);
   // 지역명 아래 현재 날씨 (피그마 2026-09-28). 못 가져오면 그리지 않습니다
@@ -399,7 +417,18 @@ export default function MapScreen() {
   }, []);
 
   // 내 상태는 활동 인식을 먼저 봅니다. 실내에서는 속도가 튀어 "이동중" 이 잘못 뜹니다
-  const status = statusText({ activity: getActivity()?.type, speedKmh: location?.speedKmh, stayedSince: myStayedSince, moving: recentMovement() });
+  // 새 엔진이 돌고 있으면 엔진 상태가 내 상태입니다. 예전 활동 인식은 12-15 에 구독을 껐기 때문에 마지막 값('정지')이 남아,
+  // 12-19 주행 시험에서 운전 중인 내 마커가 '머무는 중' 으로 굳어 있었습니다 (codex P3·P4)
+  const myEngine = useEngineStatus();
+  const engineOn = !!myEngine?.enabled && !myEngine.paused && myEngine.state !== 'OFF';
+  const status = engineOn
+    ? statusText({
+        moving: myEngine.state === 'MOVING' || myEngine.state === 'STOP_CHECK',
+        motionState: myEngine.motion,
+        speedKmh: myEngine.state === 'MOVING' && myEngine.lastFix?.spd != null ? myEngine.lastFix.spd * 3.6 : location?.speedKmh,
+        stayedSince: myEngine.state === 'STATIONARY' && myEngine.stationarySince ? new Date(myEngine.stationarySince).toISOString() : myStayedSince,
+      })
+    : statusText({ activity: getActivity()?.type, speedKmh: location?.speedKmh, stayedSince: myStayedSince, moving: recentMovement() });
   /**
    * 내용이 같으면 **같은 객체**로 유지합니다.
    *

@@ -106,36 +106,46 @@ function movementText(input: StatusInput): MovementStatus | null {
   // 푸시로 깨웠는데 60초 안에 답이 없음 (12-15 대표 결정). 마지막으로 연락된 때를 붙입니다
   if (contactState === 'no_response') {
     const text = lastContactAt ? i18n.t('map.statusNoResponseAgo', { ago: formatRelativeTime(lastContactAt) }) : i18n.t('map.statusNoResponse');
-    return { text, kind: 'staying', outdated: true };
+    // 이동 중이던 친구에게 소파 그림을 붙이지 않습니다 (12-19: 달리는 친구가 '머무는 중' 그림)
+    return { text, kind: lastMovementKind(input), outdated: true };
   }
   if (contactState === 'stale' && lastContactAt) return { text: i18n.t('map.statusStale', { ago: formatRelativeTime(lastContactAt) }), kind: 'staying', outdated: true };
   if (contactState === 'low_battery') return { text: i18n.t('map.statusLowBattery'), kind: 'staying', outdated: true };
-  const stopped = stoppedSinceLastMove(input);
-  if (stopped) return stopped;
+  const old = oldMovingPosition(input);
+  if (old) return old;
   const moving = engineMovement(input);
   if (moving) return moving;
   return legacyText(input);
 }
 
 /**
- * 이동 중이라던 마지막 위치가 이만큼 지났으면 멈춘 것으로 봅니다.
- * 이동 중에는 엔진이 1분 안팎으로 위치를 보냅니다. 10분 넘게 좌표가 없으면 엔진도 멈춘 것으로 처리합니다 (EngineCore STUCK_MOVING_MS)
+ * 이동 중이라던 마지막 위치가 이만큼 지났으면 지금도 그 속도로 달린다고 쓰지 않습니다.
+ * 보는 친구가 없으면 이동 좌표는 묶음 주기(지금 15분)마다 한꺼번에 옵니다
  */
 const MOVING_TRUST_MS = 15 * 60_000;
 
 /**
- * 12-11 대표 에러리포트: 앉아 있는데 '걸어서 이동중 · 2시간 전'.
- * 새 엔진은 머무는 동안 위치를 보내지 않아, 멈춘 기록이 서버에 남지 않으면(예전 앱·업로드 실패) 마지막 '걷는 중' 이 그대로 남습니다.
- * 그 뒤로 새 위치가 없었다는 것은 그 자리에 있다는 뜻이라 '같은 자리에서 N' 으로 보여 줍니다
+ * 이동 중이던 마지막 위치가 오래됨 → '마지막 위치 N분 전' (위치 나이).
+ *
+ * 12-11 에는 이 경우를 '같은 자리에서 N' 으로 보여 줬는데, 12-19 주행 시험에서 시속 96km 로 달리는 친구가
+ * '같은 자리에서 16분' 으로 나왔습니다 (묶음 전송 사이). 새 위치가 없다는 것만으로는 멈췄는지 알 수 없으므로
+ * 체류로 바꾸지 않고, 마지막 위치가 언제 것인지만 알립니다 (통합설계안 검토 5장: 체류·위치 나이·연락 나이 분리)
  */
-function stoppedSinceLastMove({ moving, updatedAt }: StatusInput): MovementStatus | null {
+function oldMovingPosition(input: StatusInput): MovementStatus | null {
+  const { moving, updatedAt } = input;
   if (moving !== true || !updatedAt) return null;
   const at = new Date(updatedAt).getTime();
   if (Number.isNaN(at) || Date.now() - at < MOVING_TRUST_MS) return null;
-  // stayedSince 는 걷기 전 머물던 때의 것일 수 있어 쓰지 않습니다. 마지막으로 움직인 때부터 셉니다
-  const minutes = stayedMinutes(updatedAt);
-  const text = minutes != null && minutes >= 1 ? i18n.t('map.statusStaying', { duration: formatDuration(minutes) }) : i18n.t('map.statusStill');
-  return { text, kind: 'staying' };
+  return { text: i18n.t('map.statusLastPosition', { ago: formatRelativeTime(updatedAt) }), kind: lastMovementKind(input) };
+}
+
+/** 마지막으로 알던 이동 수단 그림 (속도 숫자는 쓰지 않음) */
+function lastMovementKind({ moving, motionState, speedKmh, activity }: StatusInput): MovementKind {
+  if (moving !== true) return 'staying';
+  if (motionState === 'WALKING' || motionState === 'RUNNING' || activity === 'walking' || activity === 'on_foot') return 'walking';
+  if (motionState === 'CYCLING') return 'bicycle';
+  const kind = kindForSpeed(speedKmh ?? null);
+  return kind === 'staying' || kind === 'walking' || kind === 'bicycle' ? 'car' : kind;
 }
 
 /** 새 엔진이 알려 준 이동 수단 (이동 중일 때만). 오래된 위치면 '· 3분 전' 을 붙입니다 */
@@ -161,7 +171,7 @@ function engineMovement({ motionState, moving, speedKmh, updatedAt }: StatusInpu
   return status;
 }
 
-function legacyText({ activity, speedKmh, stayedSince, moving, updatedAt, contactState }: StatusInput): MovementStatus | null {
+function legacyText({ activity, speedKmh, stayedSince, moving, updatedAt, contactState, lastContactAt }: StatusInput): MovementStatus | null {
   // 30분 넘게 지난 위치는 주황 '위치 오래됨 · N시간 전' (12-04 이동수신 보고서 문제 6).
   // 서버가 연락 상태를 주면(새 서버) 위에서 이미 판단했으므로 위치 시각으로는 보지 않습니다
   if (!contactState && updatedAt && isLocationOutdated(updatedAt)) return { text: outdatedLabel(updatedAt), kind: 'staying', outdated: true };
@@ -182,7 +192,9 @@ function legacyText({ activity, speedKmh, stayedSince, moving, updatedAt, contac
     return { text, kind: kind === 'staying' ? 'walking' : kind };
   }
   if (still) {
-    const minutes = stayedMinutes(stayedSince);
+    // 체류는 마지막으로 확인된 때(위치 또는 생존 신호)까지만 셉니다. 연락이 없는 동안 숫자를 늘리지 않습니다
+    // (통합설계안 검토 수정 ②: 19:00 도착 → 19:15 확인 '15분' → 19:30 확인 '30분')
+    const minutes = stayedMinutes(stayedSince, latest(updatedAt, lastContactAt));
     // 막 멈춘 사람에게 "같은 자리에서 0분" 은 말이 안 됩니다
     const text = minutes != null && minutes >= 1 ? i18n.t('map.statusStaying', { duration: formatDuration(minutes) }) : i18n.t('map.statusStill');
     return { text, kind: 'staying' };
@@ -190,11 +202,23 @@ function legacyText({ activity, speedKmh, stayedSince, moving, updatedAt, contac
   return null;
 }
 
-function stayedMinutes(stayedSince?: string | null): number | null {
+/** 두 시각 중 늦은 것 (ISO). 둘 다 없으면 null */
+function latest(a?: string | null, b?: string | null): string | null {
+  const ta = a ? new Date(a).getTime() : NaN;
+  const tb = b ? new Date(b).getTime() : NaN;
+  if (Number.isNaN(ta)) return Number.isNaN(tb) ? null : b!;
+  if (Number.isNaN(tb)) return a!;
+  return ta >= tb ? a! : b!;
+}
+
+/** stayedSince 부터 until(없으면 지금)까지 몇 분. until 이 지금보다 뒤면 지금까지 */
+function stayedMinutes(stayedSince?: string | null, until?: string | null): number | null {
   if (!stayedSince) return null;
   const since = new Date(stayedSince).getTime();
   if (Number.isNaN(since)) return null;
-  return Math.floor((Date.now() - since) / 60_000);
+  const untilMs = until ? new Date(until).getTime() : NaN;
+  const end = Number.isNaN(untilMs) ? Date.now() : Math.min(Date.now(), untilMs);
+  return Math.max(0, Math.floor((end - since) / 60_000));
 }
 
 /** 100분 → "1시간 40분" (디자인 문구 그대로) */

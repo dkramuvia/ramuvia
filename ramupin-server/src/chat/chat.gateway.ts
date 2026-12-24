@@ -44,6 +44,13 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
   onWatchChange(listener: (targetId: string, on: boolean) => void) {
     this.watchListener = listener;
   }
+
+  /** 지도를 열어 친구 전체를 한 번 새로 받고 싶을 때 (LIVE 서비스가 등록, 12-24 대표 결정) */
+  private refreshListener: ((viewerId: string, targetIds: string[]) => void) | null = null;
+
+  onRefreshRequest(listener: (viewerId: string, targetIds: string[]) => void) {
+    this.refreshListener = listener;
+  }
   /** 숨김 여부를 잠깐 기억해 둡니다. 위치는 1분에 한 번 올라오므로 매번 DB 를 읽을 이유가 없습니다 */
   private readonly hideCache = new Map<string, { hidden: boolean; at: number }>();
 
@@ -138,6 +145,18 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
     });
 
     client.on('unwatch', () => void this.stopWatching(client));
+
+    /**
+     * 지도를 열 때 친구 전체 위치를 한 번 새로 받기 (12-24 대표 결정 '자동 1회 갱신 = 전체 내 친구').
+     * 머무는 친구는 엔진이 위치를 안 보내므로, 열 때 한 번 깨워야 지금 자리가 나옵니다.
+     * 나에게 숨긴 친구·숨김 모드인 친구는 깨우지 않습니다. 실시간 구독(watch)과 달리 한 번 보내고 끝납니다
+     */
+    client.on('refresh-friends', async (payload: unknown) => {
+      const visible = await this.friendsAmong(me, toIdList(payload));
+      const targets: string[] = [];
+      for (const id of visible) if (!(await this.isHidden(id))) targets.push(id);
+      if (targets.length > 0) this.refreshListener?.(me, targets);
+    });
 
     // 연결이 끊기면 socket.io 가 방에서 자동으로 빼지만, 장부 정리와 상대 폰 알림은 우리가 해야 합니다
     client.on('disconnect', () => void this.stopWatching(client));

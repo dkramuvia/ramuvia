@@ -39,11 +39,24 @@ const hourKey = (userId: string, hour: number) => `loc:live:hour:${userId}:${hou
 const pendingKey = (userId: string) => `loc:check:pending:${userId}`;
 /** 확인 푸시를 너무 자주 보내지 않게 (응답 없는 폰에 5분마다 보내지 않음) */
 const checkSentKey = (userId: string) => `loc:check:sent:${userId}`;
+/** 지도 열 때 새로고침: 같은 사람이 짧은 사이에 지도를 여러 번 열어도 한 번만 */
+const refreshViewerKey = (viewerId: string) => `loc:refresh:viewer:${viewerId}`;
+/** 지도 열 때 새로고침: 여러 친구가 동시에 열어도 같은 사람에게는 1분에 한 번만 */
+const refreshSentKey = (userId: string) => `loc:refresh:sent:${userId}`;
+const refreshHourKey = (userId: string, hour: number) => `loc:refresh:hour:${userId}:${hour}`;
 
 /** 푸시를 보내고 이만큼 지나도 폰에서 아무것도 안 오면 응답없음 (12-15 대표 결정) */
 export const NO_RESPONSE_AFTER_MS = 60_000;
 /** 응답 없는 폰에 확인 푸시를 다시 보내는 간격 */
 export const CHECK_RESEND_SEC = 15 * 60;
+/** 지도를 다시 열어도 이 시간 안이면 새로고침 푸시를 또 보내지 않습니다 */
+export const REFRESH_VIEWER_GAP_SEC = 30;
+/** 같은 사람에게 새로고침 푸시를 보내는 최소 간격 */
+export const REFRESH_TARGET_GAP_SEC = 60;
+/** 같은 사람에게 시간당 최대 새로고침 푸시 (친구가 많아도 배터리를 지키려고) */
+export const REFRESH_MAX_PER_HOUR = 20;
+/** 새로고침으로 켜는 LIVE 시간. 첫 위치를 보내면 보는 사람이 없어 바로 끝납니다 */
+const REFRESH_DURATION_SEC = 30;
 
 @Injectable()
 export class LiveService implements OnModuleInit {
@@ -62,6 +75,45 @@ export class LiveService implements OnModuleInit {
       if (!on) return;
       void this.request(targetId).catch((error) => this.logger.warn(`LIVE 요청 실패 user=${targetId}: ${String(error)}`));
     });
+    this.gateway.onRefreshRequest((viewerId, targetIds) => {
+      void this.refresh(viewerId, targetIds).catch((error) => this.logger.warn(`새로고침 실패 viewer=${viewerId}: ${String(error)}`));
+    });
+  }
+
+  /**
+   * 지도를 열 때 친구 전체를 한 번 깨워 지금 위치를 받습니다 (12-24 대표 결정 '자동 1회 갱신 = 전체 내 친구').
+   *
+   * 새 엔진은 머무는 동안 위치를 보내지 않아, 지도를 열면 오래된 자리가 보였습니다
+   * (12-19 같은 차에 탄 친구가 20km 뒤에 보임). LIVE 요청과 같은 푸시(type 'live', reason 'refresh')라
+   * 예전 엔진 앱도 답합니다. 폰은 위치를 한 번 보내고, 보는 사람이 없다는 응답을 받으면 바로 끝냅니다.
+   *
+   * 응답없음 판정(pending)에는 넣지 않습니다 — 지도를 열 때마다 꺼진 폰이 '응답없음'으로 바뀌면 안 되고,
+   * 그 판정은 이상징후 감시의 확인 푸시가 따로 합니다.
+   * @returns 푸시를 보낸 친구 수
+   */
+  async refresh(viewerId: string, targetIds: string[], now = Date.now()): Promise<number> {
+    if (targetIds.length === 0) return 0;
+    const first = await this.redis.set(refreshViewerKey(viewerId), '1', 'EX', REFRESH_VIEWER_GAP_SEC, 'NX');
+    if (first !== 'OK') return 0;
+    const acks = await this.redis.mget(targetIds.map(ackKey));
+    const hour = Math.floor(now / 3_600_000);
+    let pushed = 0;
+    for (const [i, targetId] of targetIds.entries()) {
+      // 이미 실시간으로 보내는 중이면 깨울 필요가 없습니다
+      if (acks[i] !== null) continue;
+      const due = await this.redis.set(refreshSentKey(targetId), String(now), 'EX', REFRESH_TARGET_GAP_SEC, 'NX');
+      if (due !== 'OK') continue;
+      const [[, count]] = (await this.redis.multi().incr(refreshHourKey(targetId, hour)).expire(refreshHourKey(targetId, hour), 3600).exec()) as [[unknown, number], unknown];
+      if (count > REFRESH_MAX_PER_HOUR) continue;
+      const params = await this.location.engineParamsFor(targetId);
+      const sent = await this.push.sendEngineSignal(targetId, { type: 'live', reason: 'refresh', durationSec: String(REFRESH_DURATION_SEC), intervalSec: String(params.liveIntervalSec) });
+      if (sent > 0) {
+        pushed++;
+        await this.metrics.add(targetId, { refreshPush: 1 });
+      }
+    }
+    this.logger.log(`지도 새로고침 viewer=${viewerId} 친구 ${targetIds.length}명 중 ${pushed}명 깨움`);
+    return pushed;
   }
 
   /** 보는 사람이 있음 → LIVE 가 돌고 있지 않으면 요청합니다 */

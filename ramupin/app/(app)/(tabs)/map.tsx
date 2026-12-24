@@ -45,7 +45,7 @@ import { layout, makeMapStyles, makeStyles, radius, useColors, useMapIsDark, use
 import type { MapArea } from '@/features/map/types';
 import type { Friend, LatLng } from '@/types/models';
 import { showToast } from '@/utils/toast';
-import { useWatchFriends } from '@/features/location/useWatchFriends';
+import { useRefreshFriendsOnOpen, useWatchFriends } from '@/features/location/useWatchFriends';
 import { useGlide } from '@/features/map/useGlide';
 import { useViewers } from '@/features/location/viewers';
 import { useGeofences, useHideMode, useSaveHideMode } from '@/features/settings/queries';
@@ -249,6 +249,9 @@ export default function MapScreen() {
    */
   const watchedIds = useMemo(() => (focused && activeId !== 'me' && friends.some((f) => f.id === activeId) ? [activeId] : []), [focused, activeId, friends]);
   useWatchFriends(watchedIds);
+  // 지도를 열 때 친구 전체를 한 번 새로 받습니다 (12-24 대표 결정)
+  const friendIds = useMemo(() => friends.map((f) => f.id), [friends]);
+  useRefreshFriendsOnOpen(focused, friendIds);
   const { data: requests } = useFriendRequests();
   const hasNewRequests = (requests?.received.length ?? 0) > 0;
   // 숨기기 모드가 켜져 있으면 지도 위에 띠로 알립니다 (대표 리포트 90)
@@ -353,6 +356,7 @@ export default function MapScreen() {
     predict: !!activeFriend?.live,
     speedMps: activeFriend?.speedKmh != null ? activeFriend.speedKmh / 3.6 : null,
     heading: activeFriend?.heading,
+    measuredAt: activeFriend?.location?.updatedAt,
     resetKey: activeFriend?.id,
   });
 

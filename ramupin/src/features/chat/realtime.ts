@@ -31,6 +31,9 @@ import type { ChatMessage } from '@/types/models';
 let socket: Socket | null = null;
 /** 지금 보고 있는 친구들. 다시 연결되면 서버에 다시 알립니다 (끊긴 동안 서버가 잊음) */
 let watchedIds: string[] = [];
+/** 연결되기 전에 지도 새로고침을 부탁받았으면 연결되자마자 보냅니다 */
+let pendingRefreshIds: string[] = [];
+let refreshTimers: ReturnType<typeof setTimeout>[] = [];
 /** 지금 연결에 쓴 토큰. 토큰이 바뀌면 다시 붙습니다 */
 let socketToken: string | null = null;
 /** 백그라운드로 간 뒤 이만큼 지나면 끊습니다. 잠깐 다른 앱을 보고 오는 정도는 그대로 둡니다 */
@@ -91,6 +94,7 @@ function connect(token: string) {
   // 다시 붙을 때마다 보고 있던 친구를 다시 알립니다 (백그라운드에서 끊었다 다시 붙거나, 네트워크가 끊겼다 붙은 경우)
   socket.on('connect', () => {
     if (watchedIds.length > 0) socket?.emit('watch', { userIds: watchedIds });
+    if (pendingRefreshIds.length > 0) sendRefresh(pendingRefreshIds);
   });
   socket.on('message', (payload: ServerMessage) => addMessage(toChatMessage(payload)));
   // 상대가 방을 읽으면 내 메시지의 "읽음" 을 바로 바꿉니다 (보완 4.18)
@@ -233,12 +237,36 @@ export function watchFriends(userIds: string[]) {
   if (socket?.connected) socket.emit('watch', { userIds });
 }
 
+/**
+ * 지도를 열 때 친구 전체 위치를 한 번 새로 받습니다 (12-24 대표 결정 '자동 1회 갱신 = 전체 내 친구').
+ * 머무는 친구 폰은 위치를 보내지 않으므로 서버가 한 번 깨우고, 답이 올 때쯤 목록을 몇 번 다시 받습니다
+ * (고른 친구가 아니면 위치가 와도 소켓 알림이 오지 않습니다)
+ */
+export function refreshFriends(userIds: string[]) {
+  if (userIds.length === 0) return;
+  if (socket?.connected) sendRefresh(userIds);
+  else pendingRefreshIds = userIds;
+}
+
+/** 푸시 → 폰이 깨어나 위치를 보내기까지 보통 2~5초, 늦으면 수십 초 */
+const REFRESH_REFETCH_MS = [4_000, 10_000, 20_000, 40_000];
+
+function sendRefresh(userIds: string[]) {
+  pendingRefreshIds = [];
+  socket?.emit('refresh-friends', { userIds });
+  refreshTimers.forEach(clearTimeout);
+  refreshTimers = REFRESH_REFETCH_MS.map((ms) => setTimeout(() => void queryClient.invalidateQueries({ queryKey: friendKeys.list, exact: true }), ms));
+}
+
 export function unwatchFriends() {
   watchedIds = [];
   socket?.emit('unwatch');
 }
 
 export function disconnectRealtime() {
+  pendingRefreshIds = [];
+  refreshTimers.forEach(clearTimeout);
+  refreshTimers = [];
   socket?.close();
   socket = null;
   socketToken = null;

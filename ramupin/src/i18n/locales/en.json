@@ -1599,7 +1599,7 @@
     "later": "Later",
     "optimized": {
       "title": "Keep your location sharing on",
-      "message": "If your phone puts RamuPin to sleep to save battery, your location may not reach friends for hours while the screen is off.\nPlease set it to 'Unrestricted' in Settings > Battery."
+      "message": "Battery usage is set to 'Optimized', so while the screen is off your location may reach friends late, and live view may lag by minutes.\nPlease set it to 'Unrestricted' in Settings > Battery."
     }
   },
   "planNames": {

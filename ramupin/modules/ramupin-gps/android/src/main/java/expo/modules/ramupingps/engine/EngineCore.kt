@@ -85,6 +85,8 @@ class EngineCore(private val host: EngineHost) {
   private var stopCenter: Fix? = null
   private var stopStartedAt = 0L
   private var stopMode = Mode.WALK
+  /** 마지막으로 차량 모드였던 시각. 정지 확인 기준(차량 180초·도보 90초)을 정할 때 씁니다 */
+  private var vehicleSeenAt = 0L
 
   // LIVE 덧씌움 (설계서 4.5·10장)
   var liveUntil = 0L
@@ -366,6 +368,8 @@ class EngineCore(private val host: EngineHost) {
     slowSince = null
     lowAccBest = null
     host.setGeofence(null, 0.0)
+    // 지난 이동의 차량 모드가 남지 않게 새 이동은 걷기에서 시작해 속도로 다시 정합니다
+    mode = Mode.WALK
     updateMode(fix)
     departAt = host.now()
     bump("departs")
@@ -466,6 +470,7 @@ class EngineCore(private val host: EngineHost) {
       Mode.BIKE -> Motion.CYCLING
       Mode.VEHICLE_LOW, Mode.VEHICLE_HIGH -> Motion.VEHICLE
     }
+    if (mode == Mode.VEHICLE_LOW || mode == Mode.VEHICLE_HIGH) vehicleSeenAt = host.now()
   }
 
   private fun sendDistance(): Double = when (mode) {
@@ -490,7 +495,10 @@ class EngineCore(private val host: EngineHost) {
     state = EngineState.STOP_CHECK
     stopCenter = fix
     stopStartedAt = host.now()
-    stopMode = mode
+    // 감속·정차 중 좌표는 속도가 낮아 모드가 걷기로 바뀌어 있습니다. 최근 10분 안에 차량이었으면 차량 기준(180초)으로
+    // 봐야 신호 대기·정류장 정차가 도착으로 끊기지 않습니다 (12-24 가상 주행 시험: 100초 신호에서 90초 기준으로 잡힘).
+    // 10분인 까닭: 버스가 20km/h 로 천천히 가다 2분 신호에 걸리면 3분으론 차량 기억이 지나 버림 (시뮬레이션)
+    stopMode = if (host.now() - vehicleSeenAt < VEHICLE_RECENT_MS) Mode.VEHICLE_LOW else mode
     slowSince = null
     bump("transitions")
     val confirm = confirmSec()
@@ -518,6 +526,23 @@ class EngineCore(private val host: EngineHost) {
       return
     }
     if (host.now() - stopStartedAt >= confirmSec() * 1000) arrive()
+  }
+
+  /**
+   * 정지 확인 시간이 다 됨. 그동안 좌표가 끊겼으면(지하철 터널·지하 구간) 멈춘 건지 알 수 없으니 도착을 미룹니다.
+   * 12-24 가상 전철 시험: 역 정차 뒤 지하 2분 동안 좌표가 없자 도착으로 끊고, 나와서 새 출발로 잡아 이동이 둘로 쪼개짐.
+   * 마지막 좌표에서 10분이 넘으면 그때는 도착으로 봅니다 (이동 중 10분 좌표 끊김으로 들어온 정지 확인은 바로 도착)
+   */
+  private fun arriveOrWait() {
+    val now = host.now()
+    val lastFixAt = lastValid?.time ?: 0
+    if (now - lastFixAt > STOP_NO_FIX_MS && now - lastFixAt < STOP_NO_FIX_MAX_MS) {
+      host.schedule(EngineTimer.STOP_CONFIRM, 60_000)
+      host.hold(75_000)
+      log("정지 확인 — 좌표가 ${(now - lastFixAt) / 1000}초째 없어 도착 판정 미룸")
+      return
+    }
+    arrive()
   }
 
   /** 정지 확정: 도착(ARRIVE) 즉시 전송, 묶음 큐도 비움, 새 지오펜스, GPS 끔 */
@@ -584,7 +609,7 @@ class EngineCore(private val host: EngineHost) {
         host.applyLocationRequest()
         log("이동 확인 재시도 ${checkRetries}회")
       }
-      EngineTimer.STOP_CONFIRM -> if (state == EngineState.STOP_CHECK) arrive()
+      EngineTimer.STOP_CONFIRM -> if (state == EngineState.STOP_CHECK) arriveOrWait()
       EngineTimer.BATCH -> if (state == EngineState.MOVING || state == EngineState.STOP_CHECK) {
         host.enqueueEvent(FLUSH_ONLY, true)
         scheduleBatch()
@@ -683,7 +708,7 @@ class EngineCore(private val host: EngineHost) {
     // 이동 확인·정지 확인이 타이머를 놓쳐 멈춰 있으면 정리합니다 (안드로이드가 프로세스를 재운 경우)
     val now = host.now()
     if (state == EngineState.MOTION_CHECK && !retryWaiting && now - checkStartedAt > (p.motionCheckTimeoutSec + 120) * 1000) onMotionTimeout()
-    if (state == EngineState.STOP_CHECK && now - stopStartedAt > (confirmSec() + 120) * 1000) arrive()
+    if (state == EngineState.STOP_CHECK && now - stopStartedAt > (confirmSec() + 120) * 1000) arriveOrWait()
     if (state == EngineState.MOVING && now - (lastValid?.time ?: 0) > STUCK_MOVING_MS) {
       // 이동 중인데 10분 넘게 좌표가 없음 → 마지막 좌표에서 멈춘 것으로 봅니다
       lastValid?.let { toStopCheck(it, "좌표 끊김") }
@@ -826,5 +851,11 @@ class EngineCore(private val host: EngineHost) {
     /** 서버의 '보는 사람 있음' 을 믿는 시간 */
     const val WATCHED_FRESH_MS = 3 * 60_000L
     const val STUCK_MOVING_MS = 10 * 60_000L
+    /** 이만큼 안에 차량이었으면 정지 확인을 차량 기준으로 */
+    const val VEHICLE_RECENT_MS = 10 * 60_000L
+    /** 정지 확인 중 이만큼 좌표가 없으면 도착 판정을 미룸 (터널) */
+    const val STOP_NO_FIX_MS = 60_000L
+    /** 좌표 없이 미루는 최대 시간 */
+    const val STOP_NO_FIX_MAX_MS = 10 * 60_000L
   }
 }

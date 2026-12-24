@@ -94,6 +94,8 @@ const SPREAD_TO_ZOOM_M = 15;
 
 /** 친구를 고르고 이 시간 안에 실시간이 시작되지 않으면 '최근 위치' (위치수집 설계서 13장) */
 const LIVE_FALLBACK_MS = 10_000;
+/** 친구 목록이 접히는 데 걸리는 시간 (+여유). 접힌 뒤 지도를 다시 옮길 때 */
+const SHEET_SETTLE_MS = 450;
 /** 고르지 않은 친구는 오차가 이보다 클 때만 정확도 원을 그립니다 */
 const FRIEND_CIRCLE_MIN_M = 100;
 /** 친구 정확도 원 크기 범위 (m). 너무 작으면 안 보이고 너무 크면 화면을 덮습니다 */
@@ -375,6 +377,12 @@ export default function MapScreen() {
     centeredOnce.current = true;
     friendFocusAt.current = Date.now();
     mapRef.current?.moveTo(friend.location, 0.006);
+    // 목록이 펼쳐져 있었으면 접히면서 지도 여백이 바뀌어, 구글 지도가 가던 이동을 중간에 멈춥니다
+    // (12-24 노트20: 먼 친구를 눌러도 반쯤 가다 서서 세 번 눌러야 도착). 다 접힌 뒤 한 번 더 옮깁니다
+    if (sheetIndex !== 0) {
+      const target = friend.location;
+      setTimeout(() => mapRef.current?.moveTo(target, 0.006), SHEET_SETTLE_MS);
+    }
     sheetRef.current?.snapToIndex(0);
   };
 

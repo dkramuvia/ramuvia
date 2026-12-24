@@ -53,6 +53,8 @@ export interface EngineStatus {
   stationarySince: number | null;
   anchor: EngineFix | null;
   lastFix: EngineFix | null;
+  /** lastFix 에 속도가 없을 때 엔진이 최근 좌표로 낸 평균 속도 (m/s). 이동 중에만 (지하철 지하 등) */
+  estSpeed?: number | null;
   /** 아직 서버로 못 보낸 개수 */
   queued: number;
   lastUploadAt: number;

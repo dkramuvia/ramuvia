@@ -16,7 +16,7 @@ import { useHospitals, type Hospital } from '@/features/hospitals/useHospitals';
 import { useFriendRequests, useFriends } from '@/features/friends/queries';
 import { isHideModeActive } from '@/features/location/hideScope';
 import { gpsSignal, type GpsSignal } from '@/features/location/signal';
-import { getActivity } from '../../../modules/ramupin-gps';
+import { getActivity, type EngineStatus } from '../../../modules/ramupin-gps';
 import { stayedSince } from '@/features/location/backgroundTask';
 import { recentMovement } from '@/features/location/movementState';
 import { useEngineStatus } from '@/features/location/engine';
@@ -437,7 +437,8 @@ export default function MapScreen() {
     ? statusText({
         moving: myEngine.state === 'MOVING' || myEngine.state === 'STOP_CHECK',
         motionState: myEngine.motion,
-        speedKmh: myEngine.state === 'MOVING' && myEngine.lastFix?.spd != null ? myEngine.lastFix.spd * 3.6 : location?.speedKmh,
+        // 좌표에 속도가 없으면(지하철 지하) 엔진이 낸 평균 속도. 둘 다 없으면 화면용 위치의 속도
+        speedKmh: myEngineSpeedKmh(myEngine) ?? location?.speedKmh,
         stayedSince: myEngine.state === 'STATIONARY' && myEngine.stationarySince ? new Date(myEngine.stationarySince).toISOString() : myStayedSince,
       })
     : statusText({ activity: getActivity()?.type, speedKmh: location?.speedKmh, stayedSince: myStayedSince, moving: recentMovement() });
@@ -1229,3 +1230,10 @@ const useOverlayStyles = makeMapStyles((overlay) => ({
     ...BUTTON_SHADOW,
   },
 }));
+
+/** 이동 중인 내 속도 (km/h): 좌표의 속도, 없으면 엔진이 최근 좌표로 낸 평균 속도 (12-24 지하철) */
+function myEngineSpeedKmh(engine: EngineStatus): number | null {
+  if (engine.state !== 'MOVING') return null;
+  const mps = engine.lastFix?.spd ?? engine.estSpeed ?? null;
+  return mps != null ? mps * 3.6 : null;
+}

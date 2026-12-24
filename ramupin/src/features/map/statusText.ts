@@ -151,7 +151,9 @@ function lastMovementKind({ moving, motionState, speedKmh, activity }: StatusInp
 /** 새 엔진이 알려 준 이동 수단 (이동 중일 때만). 오래된 위치면 '· 3분 전' 을 붙입니다 */
 function engineMovement({ motionState, moving, speedKmh, updatedAt }: StatusInput): MovementStatus | null {
   if (!motionState || moving !== true) return null;
-  const speed = speedKmh ?? null;
+  // 이동 중인데 속도가 걷는 속도보다 낮으면 모르는 것으로 봅니다. 지하철 지하 구간은 GPS 가 없어
+  // 역 와이파이·기지국 위치만 오고 그 속도는 0 이라, 달리는 중에 '0km/h로 이동중' 이 떴습니다 (12-24 대표 4호선)
+  const speed = speedKmh != null && speedKmh >= MOVING_SPEED_KMH ? speedKmh : null;
   let status: MovementStatus | null = null;
   if (motionState === 'WALKING') status = { text: i18n.t('map.statusWalking'), kind: 'walking' };
   else if (motionState === 'RUNNING') status = { text: i18n.t('map.statusRunning'), kind: 'walking' };

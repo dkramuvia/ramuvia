@@ -52,14 +52,6 @@ class EngineCore(private val host: EngineHost) {
   var lastValid: Fix? = null
     private set
   private var prevValid: Fix? = null
-  /**
-   * 최근 좋은 좌표 (평균 속도 계산용, 3분 남짓).
-   * 지하철 지하 구간은 GPS 가 없어 와이파이·기지국 좌표만 오고 그 좌표에는 속도가 없습니다.
-   * 그래서 화면에 '0km/h로 이동중' 이 떴습니다 (12-24 4호선). 떨어진 거리 ÷ 걸린 시간으로 채웁니다
-   */
-  private val recentFixes = ArrayDeque<Fix>()
-  /** lastValid 의 추정 속도 (m/s). **판정에는 쓰지 않고** 전송·화면 표시에만 씁니다 */
-  private var estimatedSpeed: Double? = null
   var motion = Motion.STATIONARY
     private set
   var mode = Mode.WALK
@@ -190,9 +182,6 @@ class EngineCore(private val host: EngineHost) {
     if (good) {
       prevValid = lastValid
       lastValid = fix
-      estimatedSpeed = estimateSpeed(fix)
-      recentFixes.addLast(fix)
-      while (recentFixes.size > 40 || fix.time - recentFixes.first().time > EST_KEEP_MS) recentFixes.removeFirst()
     }
 
     // LIVE: 좌표를 바로 보냅니다 (설계서 4.5). 이동 중이면 마지막 전송 위치도 이걸로
@@ -454,38 +443,6 @@ class EngineCore(private val host: EngineHost) {
     if (s != null && s >= 1.0 && fix.bearing != null) return fix.bearing
     val from = lastSent ?: prevValid ?: return null
     return if (Geo.distanceM(from, fix) >= 5) Geo.bearing(from, fix) else null
-  }
-
-  /**
-   * 좌표에 속도가 없을 때 올릴 속도 (m/s). 이동 중이고 그 좌표가 마지막 좋은 좌표일 때만.
-   * 정지 판정·모드 판정은 예전대로 speedOf 를 씁니다. 1분 평균이라 멈춘 뒤에도 잠깐 높게 남기 때문입니다
-   */
-  fun speedForUpload(fix: Fix?): Double? {
-    if (fix == null || fix.speed != null) return null
-    if (state != EngineState.MOVING && state != EngineState.STOP_CHECK) return null
-    val last = lastValid ?: return null
-    return if (last.time == fix.time && last.lat == fix.lat && last.lng == fix.lng) estimatedSpeed else null
-  }
-
-  /**
-   * 최근 좌표와의 평균 속도 (m/s). 1분 이상 떨어진 가장 가까운 좌표와 비교하고, 없으면 30초 이상 중 가장 먼 것.
-   * 오차(13~100m)보다 충분히 멀리 갔을 때만 냅니다 — 그보다 가까우면 움직인 건지 오차인지 모릅니다.
-   * 오차 100m 두 점이 1분 떨어져도 틀림은 시속 12km 안쪽이라 과속(150km) 판정을 흔들지 못합니다
-   */
-  private fun estimateSpeed(fix: Fix): Double? {
-    if (fix.speed != null) return null
-    var base: Fix? = null
-    for (r in recentFixes.reversed()) {
-      val dt = fix.time - r.time
-      if (dt > EST_MAX_MS) break
-      if (dt < EST_MIN_MS) continue
-      base = r
-      if (dt >= EST_PREFER_MS) break
-    }
-    val from = base ?: return null
-    val d = Geo.distanceM(from, fix)
-    if (d < maxOf(EST_MIN_DIST_M, from.accuracy + fix.accuracy)) return null
-    return d / ((fix.time - from.time) / 1000.0)
   }
 
   private fun speedOf(fix: Fix): Double? {
@@ -889,13 +846,6 @@ class EngineCore(private val host: EngineHost) {
     const val FLUSH_ONLY = "__FLUSH__"
     /** 측정한 지 30초 넘은 캐시 좌표는 버림 (8.1) */
     const val STALE_FIX_MS = 30_000L
-    /** 평균 속도: 비교할 좌표와의 시간 간격 (최소 · 이만큼이면 충분 · 최대) 과 좌표 보관 시간 */
-    const val EST_MIN_MS = 30_000L
-    const val EST_PREFER_MS = 60_000L
-    const val EST_MAX_MS = 180_000L
-    const val EST_KEEP_MS = 200_000L
-    /** 이보다 적게 움직였으면 평균 속도를 내지 않습니다 (좌표 오차와 구분 안 됨) */
-    const val EST_MIN_DIST_M = 150.0
     /** 4.4: 2분 동안 좋은 좌표가 없으면 가장 좋은 값을 정확도와 함께 */
     const val LOW_ACC_FALLBACK_MS = 120_000L
     /** 서버의 '보는 사람 있음' 을 믿는 시간 */

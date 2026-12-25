@@ -382,8 +382,7 @@ class LocationEngineService : Service(), EngineHost {
       // 옛 서버 칸 (이상징후·지도 배지가 아직 읽음)
       .put("state", if (core.state == EngineState.MOVING || core.state == EngineState.STOP_CHECK) "moving" else "still")
       .put("activity", legacyActivity(core.motion))
-    // 속도가 없는 좌표(지하철 지하 등)는 엔진이 최근 좌표로 낸 평균 속도를 올립니다
-    (fix.speed ?: core.speedForUpload(fix))?.let { payload.put("speed", it) }
+    fix.speed?.let { payload.put("speed", it) }
     fix.bearing?.let { payload.put("heading", it) }
     fix.altitude?.let { payload.put("altitude", it) }
     fix.altitudeAccuracy?.let { payload.put("altitudeAccuracy", it) }
@@ -688,7 +687,6 @@ class LocationEngineService : Service(), EngineHost {
         .put("stationarySince", c?.stationarySince ?: saved?.opt("stationarySince") ?: JSONObject.NULL)
         .put("anchor", c?.anchor?.toJson() ?: saved?.opt("anchor") ?: JSONObject.NULL)
         .put("lastFix", c?.lastValid?.toJson() ?: saved?.opt("lastValid") ?: JSONObject.NULL)
-        .put("estSpeed", c?.speedForUpload(c.lastValid) ?: JSONObject.NULL)
         .put("queued", queued)
         .put("lastUploadAt", store.lastUploadAt)
         .put("lastUploadError", store.lastUploadError ?: JSONObject.NULL)

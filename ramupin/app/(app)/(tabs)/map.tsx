@@ -16,7 +16,7 @@ import { useHospitals, type Hospital } from '@/features/hospitals/useHospitals';
 import { useFriendRequests, useFriends } from '@/features/friends/queries';
 import { isHideModeActive } from '@/features/location/hideScope';
 import { gpsSignal, type GpsSignal } from '@/features/location/signal';
-import { getActivity, type EngineStatus } from '../../../modules/ramupin-gps';
+import { getActivity } from '../../../modules/ramupin-gps';
 import { stayedSince } from '@/features/location/backgroundTask';
 import { recentMovement } from '@/features/location/movementState';
 import { useEngineStatus } from '@/features/location/engine';
@@ -45,7 +45,7 @@ import { layout, makeMapStyles, makeStyles, radius, useColors, useMapIsDark, use
 import type { MapArea } from '@/features/map/types';
 import type { Friend, LatLng } from '@/types/models';
 import { showToast } from '@/utils/toast';
-import { useRefreshFriendsOnOpen, useWatchFriends } from '@/features/location/useWatchFriends';
+import { useWatchFriends } from '@/features/location/useWatchFriends';
 import { useGlide } from '@/features/map/useGlide';
 import { useViewers } from '@/features/location/viewers';
 import { useGeofences, useHideMode, useSaveHideMode } from '@/features/settings/queries';
@@ -245,15 +245,13 @@ export default function MapScreen() {
   const { data: weather } = useWeather(location);
   const { data: friends = [] } = useFriends();
   /**
-   * 지도에서 고른(활성화한) 친구 폰만 실시간(LIVE)으로 보냅니다 (위치수집 설계서 v1.0 9·13장, 12-09).
-   * 예전에는 지도를 열면 친구 모두에게 촘촘한 수집을 켰지만, 설계서는 '보는 사람' 한 명만 실시간으로 하고
-   * 나머지는 이동 중 전송·생존 신호로 갱신합니다 (친구 목록은 위치가 오면 바로, 아니면 30초마다 새로 받음)
+   * 지도가 떠 있는 동안 **친구 전체** 폰이 실시간(LIVE)으로 보냅니다. 닫거나 앱을 내리면 바로 멈춥니다.
+   * 12-09 에 '고른 친구 한 명만' 으로 바꿨더니, 친구를 누르지 않고 지도만 보면 이동 중인 친구가
+   * 새로고침 때만 한꺼번에 움직였습니다 (12-25 대표 시험: 15:26·15:30 두 번만 갱신, 그 사이 4분 멈춤). 예전처럼 되돌립니다.
+   * 지도를 열 때 위치를 새로 받는 것(12-24 대표 결정 '전체 내 친구 갱신')도 이 실시간 요청이 같이 합니다
    */
-  const watchedIds = useMemo(() => (focused && activeId !== 'me' && friends.some((f) => f.id === activeId) ? [activeId] : []), [focused, activeId, friends]);
-  useWatchFriends(watchedIds);
-  // 지도를 열 때 친구 전체를 한 번 새로 받습니다 (12-24 대표 결정)
   const friendIds = useMemo(() => friends.map((f) => f.id), [friends]);
-  useRefreshFriendsOnOpen(focused, friendIds);
+  useWatchFriends(focused ? friendIds : NO_IDS);
   const { data: requests } = useFriendRequests();
   const hasNewRequests = (requests?.received.length ?? 0) > 0;
   // 숨기기 모드가 켜져 있으면 지도 위에 띠로 알립니다 (대표 리포트 90)
@@ -437,8 +435,7 @@ export default function MapScreen() {
     ? statusText({
         moving: myEngine.state === 'MOVING' || myEngine.state === 'STOP_CHECK',
         motionState: myEngine.motion,
-        // 좌표에 속도가 없으면(지하철 지하) 엔진이 낸 평균 속도. 둘 다 없으면 화면용 위치의 속도
-        speedKmh: myEngineSpeedKmh(myEngine) ?? location?.speedKmh,
+        speedKmh: myEngine.state === 'MOVING' && myEngine.lastFix?.spd != null ? myEngine.lastFix.spd * 3.6 : location?.speedKmh,
         stayedSince: myEngine.state === 'STATIONARY' && myEngine.stationarySince ? new Date(myEngine.stationarySince).toISOString() : myStayedSince,
       })
     : statusText({ activity: getActivity()?.type, speedKmh: location?.speedKmh, stayedSince: myStayedSince, moving: recentMovement() });
@@ -1231,9 +1228,5 @@ const useOverlayStyles = makeMapStyles((overlay) => ({
   },
 }));
 
-/** 이동 중인 내 속도 (km/h): 좌표의 속도, 없으면 엔진이 최근 좌표로 낸 평균 속도 (12-24 지하철) */
-function myEngineSpeedKmh(engine: EngineStatus): number | null {
-  if (engine.state !== 'MOVING') return null;
-  const mps = engine.lastFix?.spd ?? engine.estSpeed ?? null;
-  return mps != null ? mps * 3.6 : null;
-}
+/** 지도를 안 볼 때 보는 친구 없음 (매번 새 배열을 만들지 않게) */
+const NO_IDS: string[] = [];

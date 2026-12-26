@@ -60,7 +60,10 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
     private readonly watchers: WatchRegistry,
     @Inject(MAIN_DB) private readonly db: MainDb,
   ) {
-    this.heartbeat = setInterval(() => void this.sendHeartbeat(), HEARTBEAT_MS);
+    this.heartbeat = setInterval(
+      () => void this.sendHeartbeat().catch((error) => this.logger.warn(`보는 중 신호 실패: ${String(error)}`)),
+      HEARTBEAT_MS,
+    );
   }
 
   onApplicationShutdown() {
@@ -86,11 +89,31 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
     for (const id of targets) {
       this.server.to(`user:${id}`).emit('watch-mode', { on: true, viewers: await this.watchers.viewers(id) });
       // 아직 보고 있음 → LIVE 가 끊겼으면 다시 요청 (설계서 10장 7번 연장)
-      this.watchListener?.(id, true);
+      await this.notifyWatch(id, true);
     }
   }
 
+  /**
+   * 연결 직후 앱이 보내는 'watch'·'refresh-friends' 를 놓치지 않도록, 받는 쪽을 **인증보다 먼저** 붙입니다.
+   *
+   * 예전에는 토큰·세션 확인과 DB 조회(그룹 목록)가 끝난 뒤에 붙였습니다. 앱은 소켓이 붙자마자 'watch' 를
+   * 보내므로 그 사이에 온 요청은 socket.io 가 버렸고, 서버는 '보는 사람 없음'으로 알아 친구 폰의 LIVE 가
+   * 바로 꺼졌습니다. 앱은 친구 목록이 바뀔 때까지 다시 보내지 않아 친구가 'N분 전'으로 멈춰 보였습니다
+   * (12-26 검토, 12-24·25 대표 시험 영상). 받은 요청은 인증이 끝날 때까지 기다렸다 처리합니다.
+   */
   async handleConnection(client: Socket) {
+    const auth = this.authenticate(client).catch((error) => {
+      this.logger.warn(`연결 처리 실패: ${String(error)}`);
+      client.disconnect(true);
+      return null;
+    });
+    this.registerWatching(client, auth);
+    const me = await auth;
+    if (me) this.logger.log(`연결: user ${me} (방 ${(client.data.groups as string[] | undefined)?.length ?? 0}개)`);
+  }
+
+  /** 토큰·세션을 확인하고 내 방에 넣습니다. 거절하면 null */
+  private async authenticate(client: Socket): Promise<string | null> {
     const token = (client.handshake.auth?.token as string | undefined) ?? (client.handshake.query.token as string | undefined);
     if (!token) return this.reject(client, 'TOKEN_MISSING');
 
@@ -115,9 +138,9 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
     const rows = await this.db.selectFrom('social.group_members').select('group_id').where('user_id', '=', payload.sub).execute();
     const groups = rows.map((r) => r.group_id);
     await Promise.all(groups.map((id) => client.join(`room:${id}`)));
+    client.data.groups = groups;
     client.emit('ready', { rooms: groups });
-    this.registerWatching(client);
-    this.logger.log(`연결: user ${payload.sub} (방 ${groups.length}개)`);
+    return payload.sub;
   }
 
   /**
@@ -126,40 +149,58 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
    * 아무도 안 볼 때도 촘촘히 보내면 배터리와 서버를 그냥 버리는 셈입니다.
    * 보는 사람이 생기면 그 사람의 폰에만 "고빈도 모드"를 켜라고 알리고, 아무도 안 보면 되돌립니다.
    */
-  private registerWatching(client: Socket) {
-    const me = client.data.userId as string;
+  private registerWatching(client: Socket, auth: Promise<string | null>) {
+    /**
+     * 이 연결의 요청을 하나씩 차례로 처리합니다. 인증을 기다리고, 오류는 기록만 하고 넘깁니다.
+     *   - 차례대로: 'watch' 두 번이 겹치거나 끊김 정리가 'watch' 처리 중에 끼면, 예전 목록이 남거나
+     *     끊긴 연결이 3분 동안 '보는 중'으로 남았습니다
+     *   - 오류: Redis·DB 오류 하나가 처리되지 않은 채 남으면 서버 전체가 꺼져 모든 연결이 끊깁니다
+     */
+    let queue: Promise<unknown> = Promise.resolve();
+    const serial = (name: string, task: (me: string) => Promise<void>) => {
+      queue = queue
+        .then(async () => {
+          const me = await auth;
+          if (me) await task(me);
+        })
+        .catch((error) => this.logger.warn(`${name} 처리 실패 socket=${client.id}: ${String(error)}`));
+    };
 
-    client.on('watch', async (payload: unknown) => {
-      const targets = await this.friendsAmong(me, toIdList(payload));
-      const before = (client.data.watching as string[] | undefined) ?? [];
-      // 이번에 빠진 대상은 먼저 정리합니다
-      const dropped = before.filter((id) => !targets.includes(id));
-      // 이번에 빠진 대상은 먼저 정리합니다
-      for (const id of dropped) await client.leave(watchRoom(id));
-      for (const id of targets) if (!before.includes(id)) await client.join(watchRoom(id));
-      client.data.watching = targets;
+    client.on('watch', (payload: unknown) =>
+      serial('watch', async (me) => {
+        if (!client.connected) return;
+        const targets = await this.friendsAmong(me, toIdList(payload));
+        const before = (client.data.watching as string[] | undefined) ?? [];
+        // 이번에 빠진 대상은 먼저 정리합니다
+        const dropped = before.filter((id) => !targets.includes(id));
+        for (const id of dropped) await client.leave(watchRoom(id));
+        for (const id of targets) if (!before.includes(id)) await client.join(watchRoom(id));
+        client.data.watching = targets;
 
-      await this.watchers.touch(targets, watchMember(me, client.id));
-      await this.watchers.remove(dropped, watchMember(me, client.id));
-      for (const id of [...targets, ...dropped]) await this.syncWatchMode(id);
-    });
+        await this.watchers.touch(targets, watchMember(me, client.id));
+        await this.watchers.remove(dropped, watchMember(me, client.id));
+        for (const id of [...targets, ...dropped]) await this.syncWatchMode(id);
+      }),
+    );
 
-    client.on('unwatch', () => void this.stopWatching(client));
+    client.on('unwatch', () => serial('unwatch', () => this.stopWatching(client)));
 
     /**
      * 지도를 열 때 친구 전체 위치를 한 번 새로 받기 (12-24 대표 결정 '자동 1회 갱신 = 전체 내 친구').
      * 머무는 친구는 엔진이 위치를 안 보내므로, 열 때 한 번 깨워야 지금 자리가 나옵니다.
      * 나에게 숨긴 친구·숨김 모드인 친구는 깨우지 않습니다. 실시간 구독(watch)과 달리 한 번 보내고 끝납니다
      */
-    client.on('refresh-friends', async (payload: unknown) => {
-      const visible = await this.friendsAmong(me, toIdList(payload));
-      const targets: string[] = [];
-      for (const id of visible) if (!(await this.isHidden(id))) targets.push(id);
-      if (targets.length > 0) this.refreshListener?.(me, targets);
-    });
+    client.on('refresh-friends', (payload: unknown) =>
+      serial('refresh-friends', async (me) => {
+        const visible = await this.friendsAmong(me, toIdList(payload));
+        const targets: string[] = [];
+        for (const id of visible) if (!(await this.isHidden(id))) targets.push(id);
+        if (targets.length > 0) this.refreshListener?.(me, targets);
+      }),
+    );
 
     // 연결이 끊기면 socket.io 가 방에서 자동으로 빼지만, 장부 정리와 상대 폰 알림은 우리가 해야 합니다
-    client.on('disconnect', () => void this.stopWatching(client));
+    client.on('disconnect', () => serial('disconnect', () => this.stopWatching(client)));
   }
 
   private async stopWatching(client: Socket) {
@@ -171,12 +212,21 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
     for (const id of watching) await this.syncWatchMode(id);
   }
 
+  /**
+   * LIVE 서비스에 알립니다. 숨김 모드(WBS 9.5)인 사람은 위치가 어차피 안 보이므로 깨우지 않습니다
+   * (예전에는 깨워서 배터리와 푸시 횟수만 썼습니다, 12-26 검토)
+   */
+  private async notifyWatch(targetId: string, on: boolean) {
+    if (on && (await this.isHidden(targetId))) return;
+    this.watchListener?.(targetId, on);
+  }
+
   /** 보는 사람이 있는지 세어 보고, 달라졌으면 그 사람 폰에 알립니다 */
   private async syncWatchMode(targetId: string) {
     const viewers = await this.watchers.viewers(targetId);
     const on = viewers.length > 0;
     // 새로 보기 시작한 사람이 있으면 LIVE 요청 (설계서 10장 4번). 여러 명이 봐도 LIVE 서비스가 한 번만 보냅니다
-    this.watchListener?.(targetId, on);
+    await this.notifyWatch(targetId, on);
     // 켜짐·꺼짐뿐 아니라 보는 사람이 바뀌어도 알립니다 ('○○님이 보는 중', 20장 Q4)
     const state = viewers.join(',');
     if (this.watchMode.get(targetId) === state) return;
@@ -302,13 +352,14 @@ export class ChatGateway implements OnGatewayConnection, OnApplicationShutdown {
   async joinRoom(userIds: string[], roomId: string) {
     for (const userId of userIds) {
       const sockets = await this.server?.in(`user:${userId}`).fetchSockets();
-      for (const socket of sockets ?? []) await socket.join(`room:${roomId}`);
+      for (const socket of sockets ?? []) socket.join(`room:${roomId}`);
     }
   }
 
-  private reject(client: Socket, code: string) {
+  private reject(client: Socket, code: string): null {
     client.emit('auth-error', { code });
     client.disconnect(true);
+    return null;
   }
 }
 

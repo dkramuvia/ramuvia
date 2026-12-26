@@ -22,11 +22,11 @@
     "dev:befriend": "node --env-file=.env scripts/add-test-friends.mjs",
     "db:reset": "docker compose down -v && docker compose up -d --wait db redis && npm run db:migrate && npm run db:seed",
     "lint": "oxlint --type-aware src/ test/",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:cov": "vitest run --coverage",
-    "test:debug": "vitest --inspect-brk --no-file-parallelism",
-    "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
+    "test": "node scripts/vitest.mjs run",
+    "test:watch": "node scripts/vitest.mjs",
+    "test:cov": "node scripts/vitest.mjs run --coverage",
+    "test:debug": "node scripts/vitest.mjs --inspect-brk --no-file-parallelism",
+    "test:e2e": "node scripts/vitest.mjs run --config ./vitest.config.e2e.ts",
     "admin:create": "node --env-file=.env scripts/create-admin.mjs"
   },
   "dependencies": {

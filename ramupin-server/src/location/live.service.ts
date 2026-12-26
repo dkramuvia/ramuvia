@@ -202,7 +202,11 @@ export class LiveService implements OnModuleInit {
       }
     }
     if (!watched) {
-      await this.redis.del(liveKey(userId), ackKey(userId));
+      // LIVE 로 답하던 폰이 '보는 사람 없음'으로 끝나는 것이면 1분 간격 제한도 풉니다.
+      // 이 제한은 답이 없는 폰을 계속 깨우지 않으려는 것인데, 지도를 닫았다 1분 안에 다시 열면
+      // 제한에 걸려 1~2분 동안 친구가 멈춰 보였습니다 (12-26 검토). 시간당 상한은 그대로입니다
+      const keys = liveEvents > 0 ? [liveKey(userId), ackKey(userId), gapKey(userId)] : [liveKey(userId), ackKey(userId)];
+      await this.redis.del(...keys);
       return { watched: false, liveUntil: null };
     }
     const params = await this.location.engineParamsFor(userId);

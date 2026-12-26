@@ -228,11 +228,16 @@ class LocationEngineService : Service(), EngineHost {
         refreshConfigIfDue()
         scheduleHeartbeat()
       }
-      ACTION_LIVE -> core.startLive(
-        intent.getLongExtra(EXTRA_DURATION, cachedParams.liveMaxDurationSec),
-        intent.getLongExtra(EXTRA_INTERVAL, cachedParams.liveIntervalSec),
-        intent.getStringExtra(EXTRA_REASON) ?: "live",
-      )
+      ACTION_LIVE -> {
+        // 삼성 등이 포그라운드를 풀어 둔 상태면 LIVE 를 켜도 백그라운드 위치 제한(시간당 몇 번)에 걸려
+        // 좌표가 거의 안 옵니다. 높은 우선순위 푸시로 깨어난 지금은 다시 올릴 수 있습니다 (12-26 검토)
+        ensureForeground()
+        core.startLive(
+          intent.getLongExtra(EXTRA_DURATION, cachedParams.liveMaxDurationSec),
+          intent.getLongExtra(EXTRA_INTERVAL, cachedParams.liveIntervalSec),
+          intent.getStringExtra(EXTRA_REASON) ?: "live",
+        )
+      }
       ACTION_LIVE_STOP -> core.stopLive(intent.getStringExtra(EXTRA_REASON) ?: "앱 요청")
       ACTION_FLUSH -> {
         cachedParams = store.params

@@ -17,7 +17,7 @@ export const friendKeys = {
   alerts: (friendId: string) => ['friends', friendId, 'alerts'] as const,
 };
 
-/** 서버 연결 시 친구 위치를 주기적으로 다시 받음. TODO(실시간 단계): WebSocket 위치 수신으로 교체 */
+/** 친구 위치를 주기적으로 다시 받음. 실시간은 소켓 'friend-location' 이 맡고, 이건 소켓이 끊겼을 때의 대비 */
 const FRIENDS_REFETCH_MS = 30_000;
 
 export function useFriends() {

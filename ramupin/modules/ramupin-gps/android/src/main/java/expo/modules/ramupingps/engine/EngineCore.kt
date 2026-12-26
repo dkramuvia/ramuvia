@@ -99,6 +99,9 @@ class EngineCore(private val host: EngineHost) {
   /** 서버가 '보는 친구 있음' 이라고 알려 준 시각 (위치 응답의 watched) */
   private var watchedAt = 0L
 
+  /** 이번 LIVE 에서 마지막으로 '보는 중'이 확인된 시각 (LIVE 시작도 포함). 끄기 전 여유를 재는 기준 */
+  private var liveWatchedAt = 0L
+
   private var lowBatterySent = false
 
   /**
@@ -669,6 +672,7 @@ class EngineCore(private val host: EngineHost) {
     host.schedule(EngineTimer.LIVE_END, liveUntil - host.now())
     if (!wasLive) {
       lastLiveSentAt = 0
+      liveWatchedAt = host.now()
       host.applyLocationRequest()
       // 푸시에 바로 답합니다: GPS 를 기다리지 않고 지금 위치(저전력)를 먼저 한 번 보냅니다.
       // 서버는 60초 안에 아무것도 안 오면 '응답없음' 으로 봅니다 (12-15 대표 결정)
@@ -689,11 +693,22 @@ class EngineCore(private val host: EngineHost) {
     host.changed()
   }
 
-  /** 서버 응답: 보는 친구가 있는지. LIVE 연장·종료 (설계서 10장 7·8번) */
+  /**
+   * 서버 응답: 보는 친구가 있는지. LIVE 연장·종료 (설계서 10장 7·8번).
+   *
+   * '보는 사람 없음' 한 번에 바로 끄지 않고 [LIVE_UNWATCHED_GRACE_MS] 동안은 계속 보냅니다.
+   * 보는 폰이 재연결하는 사이(앱 복귀·네트워크 끊김)나 푸시가 소켓보다 먼저 닿았을 때 한 번 '없음'이 와도
+   * LIVE 가 꺼지면 서버는 1분 동안 다시 깨우지 못해 친구가 멈춰 보였습니다 (12-26 검토)
+   */
   fun onUploadResult(watchedNow: Boolean) {
     if (watchedNow) watchedAt = host.now() else watchedAt = 0
     if (liveReason == "live") {
-      if (watchedNow) startLive(p.liveMaxDurationSec, liveIntervalSec, "live") else stopLive("보는 사람 없음")
+      if (watchedNow) {
+        liveWatchedAt = host.now()
+        startLive(p.liveMaxDurationSec, liveIntervalSec, "live")
+      } else if (host.now() - liveWatchedAt >= LIVE_UNWATCHED_GRACE_MS) {
+        stopLive("보는 사람 없음")
+      }
     }
   }
 
@@ -837,6 +852,7 @@ class EngineCore(private val host: EngineHost) {
     }
     if (liveReason != null) {
       if (now < liveUntil) host.schedule(EngineTimer.LIVE_END, liveUntil - now) else liveReason = null
+      liveWatchedAt = now
     }
     host.applyLocationRequest()
   }
@@ -850,6 +866,8 @@ class EngineCore(private val host: EngineHost) {
     const val LOW_ACC_FALLBACK_MS = 120_000L
     /** 서버의 '보는 사람 있음' 을 믿는 시간 */
     const val WATCHED_FRESH_MS = 3 * 60_000L
+    /** LIVE 중 '보는 사람 없음'이 이만큼 이어져야 끕니다 (5초 간격이면 약 4번) */
+    const val LIVE_UNWATCHED_GRACE_MS = 20_000L
     const val STUCK_MOVING_MS = 10 * 60_000L
     /** 이만큼 안에 차량이었으면 정지 확인을 차량 기준으로 */
     const val VEHICLE_RECENT_MS = 10 * 60_000L

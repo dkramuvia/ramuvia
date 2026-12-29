@@ -30,6 +30,25 @@ describe('walkStayAnchor', () => {
     expect(r?.anchor).toEqual(home);
   });
 
+  it('마지막 점이라도 오차 범위 안이면 끊지 않습니다 (12-15 대표: 사무실 폰 48시간 알림이 안 옴)', () => {
+    const near = { latitude: 37.1508, longitude: 127.07 }; // 약 90m 북쪽, 실내 튐
+    const r = walkStayAnchor(home, since, [at('2026-12-06T10:00:00Z', near, 150)]);
+    expect(r?.fixedSince).toEqual(since);
+    expect(r?.anchor).toEqual(home);
+  });
+
+  it('오차가 정확하게 작은데 반경 밖이면 옮긴 것으로 봅니다', () => {
+    const near = { latitude: 37.1508, longitude: 127.07 };
+    const r = walkStayAnchor(home, since, [at('2026-12-06T10:00:00Z', near, 20)]);
+    expect(r?.fixedSince.toISOString()).toBe('2026-12-06T10:00:00.000Z');
+  });
+
+  it('오차가 커도 그보다 훨씬 멀리 갔으면 옮긴 것으로 봅니다', () => {
+    const r = walkStayAnchor(home, since, [at('2026-12-06T10:00:00Z', away, 300)]);
+    expect(r?.fixedSince.toISOString()).toBe('2026-12-06T10:00:00.000Z');
+    expect(r?.anchor).toEqual(away);
+  });
+
   it('오차가 큰 중간 점 하나로는 끊지 않습니다', () => {
     const r = walkStayAnchor(home, since, [at('2026-12-06T11:00:00Z', away, 900), at('2026-12-06T12:00:00Z', home)]);
     expect(r?.fixedSince).toEqual(since);

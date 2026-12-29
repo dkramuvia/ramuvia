@@ -84,6 +84,8 @@ export class ChatService {
           .selectFrom('chat.messages as msg')
           .select('msg.text')
           .whereRef('msg.room_id', '=', 'g.id')
+          // 다시 들어온 방의 미리보기에 나가기 전 대화가 보이지 않게 (12-15 대표 피그마, messages() 와 같은 기준)
+          .whereRef('msg.created_at', '>=', 'gm.joined_at')
           // 미리보기는 사람이 보낸 마지막 메시지. "들어왔습니다" 같은 안내는 대화가 없을 때만 (대표 리포트 39)
           .orderBy(sql`msg.sender_id is null`)
           .orderBy('msg.created_at', 'desc')
@@ -93,6 +95,7 @@ export class ChatService {
           .selectFrom('chat.messages as msg2')
           .select('msg2.type')
           .whereRef('msg2.room_id', '=', 'g.id')
+          .whereRef('msg2.created_at', '>=', 'gm.joined_at')
           .orderBy(sql`msg2.sender_id is null`)
           .orderBy('msg2.created_at', 'desc')
           .limit(1)
@@ -135,14 +138,22 @@ export class ChatService {
    * 같은 밀리초에 있던 더 오래된 메시지가 빠졌습니다 (10-12 자동 시험).
    * 그래서 한 페이지는 50개를 채운 뒤 **마지막 밀리초를 끝까지** 담습니다 (몇 개 넘을 수 있음).
    * 그러면 다음 페이지는 그 밀리초보다 이전만 보면 되므로 before 그대로 빠짐·중복 없이 이어집니다.
+   *
+   * **내가 이 방에 들어온 뒤의 메시지만** 줍니다 (12-15 대표 피그마).
+   * 1:1 방은 나갔다가 다시 대화하면 같은 방에 다시 넣는데(GroupsService.rejoinDirect), 예전에는 나가기 전 대화와
+   * '나갔습니다 / 다시 들어왔습니다' 가 그대로 이어져 보였습니다. 나가기는 "대화 내용이 지워져요" 라고 안내하므로
+   * 다시 들어오면 새 방처럼 시작합니다. 나가면 멤버 줄이 지워지고 다시 들어올 때 새로 생기므로 joined_at 이 그 시각입니다.
+   * 들어오며 남긴 안내 메시지는 같은 트랜잭션(같은 now())이라 >= 로 함께 보입니다.
    */
   async messages(me: string, roomId: string, before?: string): Promise<ChatMessageResponse[]> {
     await this.groups.assertMember(roomId, me);
+    const joinedAt = await this.joinedAt(me, roomId);
     const beforeAt = before ? new Date(before) : undefined;
     const page = this.db
       .selectFrom('chat.messages')
       .select('created_at')
       .where('room_id', '=', roomId)
+      .$if(!!joinedAt, (qb) => qb.where('created_at', '>=', joinedAt!))
       .$if(!!beforeAt, (qb) => qb.where('created_at', '<', beforeAt!))
       .orderBy('created_at', 'desc')
       .limit(PAGE_SIZE)
@@ -151,6 +162,7 @@ export class ChatService {
       .selectFrom('chat.messages')
       .select(['id', 'room_id', 'sender_id', 'type', 'text', 'place', 'asset_id', 'created_at'])
       .where('room_id', '=', roomId)
+      .$if(!!joinedAt, (qb) => qb.where('created_at', '>=', joinedAt!))
       .$if(!!beforeAt, (qb) => qb.where('created_at', '<', beforeAt!))
       // 페이지에서 가장 오래된 메시지의 밀리초 시작부터 (같은 밀리초 메시지를 다 담기 위해)
       .where('created_at', '>=', (eb) => eb.selectFrom(page).select(sql<Date>`date_trunc('milliseconds', min(page.created_at))`.as('floor')))
@@ -158,6 +170,17 @@ export class ChatService {
       .orderBy('id', 'desc')
       .execute();
     return this.withPhotos(rows.reverse());
+  }
+
+  /** 내가 이 방에 들어온 시각 (나갔다가 다시 들어왔으면 다시 들어온 시각) */
+  private async joinedAt(me: string, roomId: string): Promise<Date | undefined> {
+    const row = await this.db
+      .selectFrom('social.group_members')
+      .select('joined_at')
+      .where('group_id', '=', roomId)
+      .where('user_id', '=', me)
+      .executeTakeFirst();
+    return row ? new Date(row.joined_at) : undefined;
   }
 
   async send(me: string, roomId: string, input: SendMessageInput): Promise<ChatMessageResponse> {

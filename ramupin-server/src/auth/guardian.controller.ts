@@ -61,7 +61,7 @@ export class GuardianConsentPageController {
 만 14세 미만은 위치정보법·개인정보보호법에 따라 보호자가 동의해야 가입이 완료돼요.</p>
 <form method="post" action="/consent/${token}">
 <div class="card">
-<label><input type="checkbox" required> <span><b>[필수]</b> 보호자의 위치정보 이용 동의<br><small>친구에게 위치 공유, SOS 때 정확한 위치 전달, 안심존 알림에 위치를 씁니다.</small></span></label>
+<label><input type="checkbox" required> <span><b>[필수]</b> 보호자의 위치정보 이용 동의<br><small>친구에게 위치 공유, SOS 때 정확한 위치 전달, 안전지역 알림에 위치를 씁니다.</small></span></label>
 <label><input type="checkbox" required> <span><b>[필수]</b> 아동 개인정보 수집·이용 동의<br><small>닉네임·생년월일·성별·휴대폰 번호·위치 기록을 서비스 제공을 위해 보관합니다.</small></span></label>
 ${info.sos_link ? '<p><small>[선택] 보호자에게 SOS 자동 연결: 아이가 SOS 를 보내면 이 번호로 위치 링크 문자가 갑니다.</small></p>' : ''}
 </div>

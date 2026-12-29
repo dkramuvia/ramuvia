@@ -51,6 +51,33 @@ export interface JourneyStatsResponse {
    * 최근 7일·30일을 누르면 지도에 다녀온 곳을 보여 줍니다. 주소는 붙이지 않습니다 (주소 변환은 유료)
    */
   spots: { latitude: number; longitude: number; count: number }[];
+  /**
+   * 머문 곳을 다녀간 순서대로 (오래된 것부터, 최대 PATH_LIMIT 개). 12-15 대표 피그마 (13191:6159):
+   * 나의 장소 기록 지도에 점만 찍혀 어떻게 움직였는지 몰랐습니다 → 앱이 이 순서로 선을 잇습니다.
+   * 같은 곳(약 100m 격자)이 연달아 나오면 한 번만 넣습니다
+   */
+  path: { latitude: number; longitude: number }[];
+}
+
+/** 기간 지도에 잇는 점 수 한도. 30일이면 하루 열 곳 남짓이라 넉넉합니다 */
+export const PATH_LIMIT = 600;
+
+/**
+ * 날마다의 머문 곳(오늘부터 거꾸로 받은 날 순서)을 다녀간 순서 한 줄로 잇습니다.
+ * 연달아 같은 격자는 하나로, 한도를 넘으면 최근 것을 남깁니다
+ */
+export function visitPath(daysNewestFirst: { latitude: number; longitude: number }[][]): { latitude: number; longitude: number }[] {
+  const path: { latitude: number; longitude: number }[] = [];
+  let lastCell: string | null = null;
+  for (const stops of [...daysNewestFirst].reverse()) {
+    for (const stop of stops) {
+      const cell = placeCell(stop.latitude, stop.longitude);
+      if (cell === lastCell) continue;
+      lastCell = cell;
+      path.push({ latitude: stop.latitude, longitude: stop.longitude });
+    }
+  }
+  return path.slice(-PATH_LIMIT);
 }
 
 /** 자주 간 곳을 묶는 격자 (소수 셋째 자리 ≈ 100m). 같은 건물 안에서 조금씩 다른 좌표를 한 곳으로 셉니다 */
@@ -105,6 +132,7 @@ export class JourneyService {
     let totalDistanceM = 0;
     let stopCount = 0;
     const cells = new Map<string, { count: number; stop: Stop }>();
+    const dayStops: Stop[][] = [];
     for (let i = 0; i < days; i += 1) {
       const from = new Date(today.from.getTime() - i * 24 * 60 * 60_000);
       const rows = await this.dayRows(userId, from, new Date(from.getTime() + 24 * 60 * 60_000));
@@ -112,6 +140,7 @@ export class JourneyService {
       const journey = buildJourney(rows.map((r) => ({ latitude: r.latitude, longitude: r.longitude, accuracy: r.accuracy, measuredAt: r.measured_at })));
       totalDistanceM += journey.totalDistanceM;
       stopCount += journey.stops.length;
+      dayStops.push(journey.stops);
       for (const stop of journey.stops) {
         const key = placeCell(stop.latitude, stop.longitude);
         const cell = cells.get(key);
@@ -128,7 +157,7 @@ export class JourneyService {
         return { name: place.placeName || place.address, count };
       }),
     );
-    return { days, totalDistanceM: Math.round(totalDistanceM), stopCount, topPlaces: topPlaces.filter((p) => p.name), spots };
+    return { days, totalDistanceM: Math.round(totalDistanceM), stopCount, topPlaces: topPlaces.filter((p) => p.name), spots, path: visitPath(dayStops) };
   }
 
   /**

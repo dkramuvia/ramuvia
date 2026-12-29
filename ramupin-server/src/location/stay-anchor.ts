@@ -35,7 +35,11 @@ export function walkStayAnchor(
   points.forEach((p, i) => {
     const last = i === points.length - 1;
     if (!last && p.accuracy != null && p.accuracy > MAX_ACCURACY_M) return;
-    const movedAway = !cur || !since || distanceM(cur.latitude, cur.longitude, p.latitude, p.longitude) > ANOMALY_RULES.fixedRadiusM;
+    // 12-15 대표 피그마 (13191:6183) '위치 고정 48시간이 지나도 알림이 안 옴': 사무실에 둔 폰이 실내에서 오차 큰 점
+    // (예: 50m 밖, 오차 150m) 하나만 와도 '자리를 옮김' 으로 보고 머문 시간을 0 부터 다시 셌습니다.
+    // 이제 점의 오차 범위보다도 멀어야 옮긴 것으로 봅니다. 진짜 이동(수백 m 이상)은 오차가 커도 그대로 잡힙니다
+    const leaveM = Math.max(ANOMALY_RULES.fixedRadiusM, p.accuracy ?? 0);
+    const movedAway = !cur || !since || distanceM(cur.latitude, cur.longitude, p.latitude, p.longitude) > leaveM;
     if (movedAway) {
       cur = { latitude: p.latitude, longitude: p.longitude };
       since = new Date(p.measuredAt);

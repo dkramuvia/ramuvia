@@ -80,7 +80,7 @@ export const POLICY_FIELDS: PolicyField[] = [
   {
     key: 'placeLimit',
     label: '장소 등록 수',
-    help: '즐겨찾기와 안심존을 합친 장소 수입니다.',
+    help: '즐겨찾기와 안전지역을 합친 장소 수입니다.',
     group: '제한',
     type: 'count',
     min: 0,
@@ -88,7 +88,7 @@ export const POLICY_FIELDS: PolicyField[] = [
   },
   {
     key: 'geofenceAlertLimit',
-    label: '안심존(드나들 때 알림) 수',
+    label: '안전지역(드나들 때 알림) 수',
     help: '등록한 장소 중 드나들 때 친구에게 알림을 켤 수 있는 곳의 수입니다. 0 이면 알림을 쓸 수 없습니다.',
     group: '제한',
     type: 'count',
@@ -97,8 +97,9 @@ export const POLICY_FIELDS: PolicyField[] = [
   },
   {
     key: 'scheduledMessageRecipientLimit',
-    label: '예약 메시지 수신인 수',
-    help: '',
+    // 12-15 대표 피그마: 받는 사람 수가 아니라 예약 메시지 개수로 셉니다 (키 이름은 예전 그대로)
+    label: '예약 메시지 수',
+    help: '아직 보내지 않은 예약 메시지(매일 반복 포함) 개수입니다. 받는 사람이 같아도 하나씩 셉니다.',
     group: '제한',
     type: 'count',
     min: 0,
@@ -118,7 +119,7 @@ export const POLICY_FIELDS: PolicyField[] = [
   {
     key: 'locationRetentionDays',
     label: '위치 기록 보관 기간',
-    help: '이동 경로와 머문 곳을 이 기간만 보관하고 지난 것은 매일 지웁니다. 지운 기록은 되살릴 수 없습니다. SOS·안심존 드나든 기록은 따로 남습니다.',
+    help: '이동 경로와 머문 곳을 이 기간만 보관하고 지난 것은 매일 지웁니다. 지운 기록은 되살릴 수 없습니다. SOS·안전지역 드나든 기록은 따로 남습니다.',
     group: '제한',
     type: 'days',
     min: 1,
@@ -136,7 +137,7 @@ export const POLICY_FIELDS: PolicyField[] = [
       { value: 'banner+fullscreen', label: '배너 + 전면' },
     ],
   },
-  { key: 'features.premiumMap', label: '프리미엄 지도', help: '국내에서 네이버 지도·로드뷰를 씁니다.', group: '기능', type: 'switch' },
+  { key: 'features.premiumMap', label: '프리미엄 지도', help: '국내에서 네이버 지도·거리뷰를 씁니다.', group: '기능', type: 'switch' },
   {
     key: 'features.overseasMap',
     label: '해외 지도 (Mapbox)',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { distanceM, NEARBY_RADIUS_M } from './nearby.service.js';
+import { distanceM, FRESH_MINUTES, isFreshForNearby, NEARBY_RADIUS_M } from './nearby.service.js';
 
 /**
  * 근처 판정의 거리 계산.
@@ -42,5 +42,30 @@ describe('distanceM', () => {
     const 북 = 북쪽으로(300);
     const 남 = 북쪽으로(-300);
     expect(distanceM(서울.lat, 서울.lng, 북.lat, 북.lng)).toBeCloseTo(distanceM(서울.lat, 서울.lng, 남.lat, 남.lng), 1);
+  });
+});
+
+/**
+ * 12-15 대표 피그마: 친구를 삭제하고 근처 찾기를 했는데 안 나옴.
+ * 새 위치 엔진은 머무는 동안 좌표를 보내지 않고 생존 신호만 보내, 같은 자리에 30분 넘게 있으면 빠졌습니다
+ */
+describe('isFreshForNearby', () => {
+  const now = new Date('2026-12-15T10:00:00.000Z');
+  const minutesAgo = (m: number) => new Date(now.getTime() - m * 60_000).toISOString();
+
+  it('좌표가 최근이면 근처로 씁니다', () => {
+    expect(isFreshForNearby({ measuredAt: minutesAgo(5) }, undefined, now)).toBe(true);
+  });
+
+  it('좌표도 연락도 오래됐으면 빠집니다', () => {
+    expect(isFreshForNearby({ measuredAt: minutesAgo(FRESH_MINUTES + 30) }, { at: minutesAgo(FRESH_MINUTES + 5) }, now)).toBe(false);
+  });
+
+  it('좌표는 오래됐어도 머무는 중 생존 신호가 최근이면 아직 그 자리입니다', () => {
+    expect(isFreshForNearby({ measuredAt: minutesAgo(120) }, { at: minutesAgo(3) }, now)).toBe(true);
+  });
+
+  it('연락 기록이 없으면 좌표 시각만 봅니다', () => {
+    expect(isFreshForNearby({ measuredAt: minutesAgo(FRESH_MINUTES + 1) }, undefined, now)).toBe(false);
   });
 });

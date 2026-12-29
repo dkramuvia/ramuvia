@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
-import { LocationService } from '../location/location.service.js';
+import { LocationService, type CurrentLocation, type LastContact } from '../location/location.service.js';
 
 /**
  * 근처 친구 찾기 (WBS 12.9).
@@ -14,6 +14,7 @@ import { LocationService } from '../location/location.service.js';
  *   2. **좌표는 주지 않습니다.** 근처에 있다는 사실과 지역명까지만
  *   3. 숨김 모드인 사람은 빠집니다
  *   4. 오래된 위치는 빠집니다 — 세 시간 전에 여기 있었다는 것은 "근처"가 아닙니다
+ *   5. 차단한 사이는 서로 보이지 않습니다
  */
 
 /** 이 반경 안을 근처로 봅니다 (피그마 "내 반경 1km") */
@@ -44,6 +45,23 @@ export function distanceM(aLat: number, aLng: number, bLat: number, bLng: number
   const latM = (bLat - aLat) * 111_320;
   const lngM = (bLng - aLng) * 111_320 * Math.cos(((aLat + bLat) / 2) * (Math.PI / 180));
   return Math.hypot(latM, lngM);
+}
+
+/**
+ * 이 위치를 '지금 근처' 로 써도 되는지.
+ *
+ * 12-15 대표 피그마 ("친구를 삭제하고 주변 친구 검색을 하였을 때 검색되지 않음"):
+ * 새 위치 엔진(12-09)은 **머무는 동안 좌표를 보내지 않고 생존 신호만 보냅니다.** 그래서 같은 사무실에
+ * 30분 넘게 앉아 있는 사람은 마지막 좌표 시각만 보면 '오래된 위치' 로 빠졌습니다.
+ * 좌표 이후에도 폰이 연락해 왔으면(생존 신호) 아직 그 자리에 있는 것이므로, 마지막 연락 시각으로 판단합니다.
+ * 움직이면 엔진이 새 좌표를 보내므로 그 자리에 없는 사람을 '근처' 로 잡지는 않습니다
+ */
+export function isFreshForNearby(position: Pick<CurrentLocation, 'measuredAt'>, contact: Pick<LastContact, 'at'> | undefined, now: Date): boolean {
+  const freshAfter = now.getTime() - FRESH_MINUTES * 60_000;
+  const measured = new Date(position.measuredAt).getTime();
+  const contacted = contact ? new Date(contact.at).getTime() : Number.NaN;
+  const lastSeen = Number.isFinite(contacted) ? Math.max(measured, contacted) : measured;
+  return lastSeen >= freshAfter;
 }
 
 @Injectable()
@@ -93,7 +111,8 @@ export class NearbyService {
     const mine = (await this.location.getCurrent([userId])).get(userId);
     if (!mine) return [];
 
-    // 켜 둔 사람 중에서, 나와 친구가 아니고 차단하지 않은 사람
+    // 켜 둔 사람 중에서, 나와 친구가 아니고 차단하지 않은 사람.
+    // 친구를 삭제하면 social.friendships 두 줄이 모두 지워지므로(FriendsService.remove) 바로 다시 후보가 됩니다
     const candidates = await this.db
       .selectFrom('member.users as u')
       .select(['u.id', 'u.public_id', 'u.nickname', 'u.avatar_url'])
@@ -113,18 +132,34 @@ export class NearbyService {
           ),
         ),
       )
+      // 차단한 사이는 근처에도 보이지 않습니다 (친구 요청도 막혀 있어 보여도 쓸 수 없습니다)
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('social.blocks as b')
+              .select('b.blocker_id')
+              .where((w) =>
+                w.or([
+                  w.and([w('b.blocker_id', '=', userId), w('b.blocked_id', '=', w.ref('u.id'))]),
+                  w.and([w('b.blocker_id', '=', w.ref('u.id')), w('b.blocked_id', '=', userId)]),
+                ]),
+              ),
+          ),
+        ),
+      )
       .execute();
     if (candidates.length === 0) return [];
 
-    const positions = await this.location.getCurrent(candidates.map((c) => c.id));
-    const freshAfter = now.getTime() - FRESH_MINUTES * 60_000;
+    const ids = candidates.map((c) => c.id);
+    const [positions, contacts] = await Promise.all([this.location.getCurrent(ids), this.location.getContacts(ids)]);
 
     const near = candidates
       .map((c) => ({ candidate: c, position: positions.get(c.id) }))
       .filter((row): row is { candidate: (typeof candidates)[number]; position: NonNullable<typeof row.position> } => {
         if (!row.position) return false;
-        // 오래된 위치는 "근처" 가 아닙니다
-        if (new Date(row.position.measuredAt).getTime() < freshAfter) return false;
+        // 오래된 위치는 "근처" 가 아닙니다 (머무는 중이면 생존 신호 시각으로, isFreshForNearby)
+        if (!isFreshForNearby(row.position, contacts.get(row.candidate.id), now)) return false;
         return distanceM(mine.latitude, mine.longitude, row.position.latitude, row.position.longitude) <= NEARBY_RADIUS_M;
       })
       .slice(0, LIMIT);

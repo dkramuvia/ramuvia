@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { appError } from '../common/app-error.js';
+import { policyNumber, resolvePolicy } from '../config/policy.js';
 import { MAIN_DB, type MainDb } from '../database/main-database.module.js';
 
 /** 앱에 돌려주는 모양 (src/types/models.ts 의 ScheduledMessage) */
@@ -80,6 +81,20 @@ export function assertNotPast(scheduledAt: Date, now = Date.now()) {
 }
 
 /**
+ * 등급별 예약 메시지 한도 (정책 scheduledMessageRecipientLimit — 키 이름은 예전 그대로).
+ * 12-15 대표 피그마 (13191:6177): 일반 등급은 '두 명'이 아니라 '두 개'만. 사람 수로 세면 한 명에게 여러 개를 걸 수 있었습니다.
+ * 이제 받는 사람과 상관없이 **아직 갈 예약 메시지 수**(보낸 한 번짜리는 빼고, 매일 반복은 셈)로 셉니다
+ */
+export const SCHEDULED_LIMIT_POLICY_KEY = 'scheduledMessageRecipientLimit';
+/** 정책에 값이 없을 때 (일반 등급 기본값) */
+const DEFAULT_SCHEDULED_LIMIT = 2;
+
+/** 이미 count 개가 있을 때 하나 더 걸 수 없는지 (한도 limit). 0 이면 하나도 못 겁니다 */
+export function scheduledLimitReached(count: number, limit: number): boolean {
+  return count >= limit;
+}
+
+/**
  * 매일 반복이면 고른 시각이 이미 지났을 때 다음 날 같은 시각으로 옮깁니다.
  * "매일 오전 8시"를 오전 10시에 걸면 첫 메시지는 내일 오전 8시입니다
  */
@@ -136,19 +151,24 @@ export class ScheduledMessageService {
     await this.assertFriend(userId, input.targetUserId);
     const scheduledAt = nextOccurrence(await this.resolveScheduledAt(input), input.repeat);
     assertNotPast(scheduledAt);
-    const row = await this.db
-      .insertInto('member.scheduled_messages')
-      .values({
-        user_id: userId,
-        target_id: input.targetUserId,
-        title: input.title,
-        body: input.body,
-        scheduled_at: scheduledAt,
-        tts: input.tts,
-        repeat: input.repeat,
-      })
-      .returning(['id', 'target_id', 'title', 'body', 'scheduled_at', 'tts', 'sent_at', 'repeat'])
-      .executeTakeFirstOrThrow();
+    // 한도 확인과 넣기를 한 트랜잭션에서, 사람 행을 잠그고 (저장을 빠르게 여러 번 눌러도 한도를 넘지 않게. safe-zone.service 와 같은 방법)
+    const row = await this.db.transaction().execute(async (trx) => {
+      await trx.selectFrom('member.users').select('id').where('id', '=', userId).forUpdate().executeTakeFirst();
+      await this.assertUnderLimit(trx, userId, null);
+      return trx
+        .insertInto('member.scheduled_messages')
+        .values({
+          user_id: userId,
+          target_id: input.targetUserId,
+          title: input.title,
+          body: input.body,
+          scheduled_at: scheduledAt,
+          tts: input.tts,
+          repeat: input.repeat,
+        })
+        .returning(['id', 'target_id', 'title', 'body', 'scheduled_at', 'tts', 'sent_at', 'repeat'])
+        .executeTakeFirstOrThrow();
+    });
     return {
       id: row.id,
       targetUserId: row.target_id,
@@ -172,6 +192,8 @@ export class ScheduledMessageService {
     await this.assertFriend(userId, input.targetUserId);
     const scheduledAt = nextOccurrence(await this.resolveScheduledAt(input), input.repeat);
     assertNotPast(scheduledAt);
+    // 이미 보낸 한 번짜리를 다시 예약하면 아직 갈 메시지가 하나 늘어납니다. 고치는 자기 자신은 세지 않습니다
+    await this.assertUnderLimit(this.db, userId, id);
     const row = await this.db
       .updateTable('member.scheduled_messages')
       .set({
@@ -211,6 +233,22 @@ export class ScheduledMessageService {
       .executeTakeFirst();
     if (!row) throw appError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', '예약 메시지가 없습니다');
     return { ok: true };
+  }
+
+  /** 아직 갈 예약 메시지가 등급 한도에 찼으면 거절합니다 (12-15 대표 피그마: 일반은 2개) */
+  private async assertUnderLimit(db: MainDb, userId: string, exceptId: string | null) {
+    const policy = await resolvePolicy(db, userId);
+    const limit = policyNumber(policy, SCHEDULED_LIMIT_POLICY_KEY, DEFAULT_SCHEDULED_LIMIT);
+    let query = db
+      .selectFrom('member.scheduled_messages')
+      .select((eb) => eb.fn.countAll<string>().as('n'))
+      .where('user_id', '=', userId)
+      .where((eb) => eb.or([eb('repeat', '=', 'daily'), eb('sent_at', 'is', null)]));
+    if (exceptId) query = query.where('id', '!=', exceptId);
+    const count = await query.executeTakeFirstOrThrow();
+    if (scheduledLimitReached(Number(count.n), limit)) {
+      throw appError(400, 'SCHEDULED_MESSAGE_LIMIT', `예약 메시지는 ${limit}개까지 등록할 수 있습니다 (지금 등급 기준)`, { limit });
+    }
   }
 
   /** 아직 친구인지. 친구를 끊은 뒤에도 예약이 남아 메시지가 가면 안 됩니다 */

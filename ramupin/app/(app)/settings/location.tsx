@@ -159,6 +159,10 @@ export default function LocationSettingsScreen() {
         <>
           <Button label={t('locationCheck.open')} variant="primary" onPress={() => router.push('/settings/location-check')} />
           <Button label={t('homeWifi.open')} variant="soft" onPress={() => router.push('/settings/home-wifi')} />
+          {/* 12-15 대표 피그마 (13191:6147): 집 Wi-Fi 등록이 무엇인지 애매했습니다. 버튼 아래에 한 줄로 알려 줍니다 */}
+          <AppText variant="label1" color={colors.textTertiary} align="center">
+            {t('homeWifi.openHint')}
+          </AppText>
         </>
       ) : null}
     </Screen>

@@ -54,6 +54,8 @@ interface MessageState {
   readCurrent: () => void;
   /** 뒤로 가기로 창을 닫음. 지금 보던 것만 읽음, 남은 것은 편지 아이콘으로 */
   closePopup: () => void;
+  /** 히스토리에서 열어 본 것을 읽음으로 (12-15 대표 피그마: 내용을 보면 NEW 가 사라짐) */
+  markRead: (id: string) => void;
   setFetchedUntil: (iso: string) => void;
 }
 
@@ -70,7 +72,12 @@ export const useMessageStore = create<MessageState>()(
       receive: (message, mode) => {
         const { unread, readIds, open } = get();
         const existing = unread.find((m) => m.id === message.id);
-        if (readIds.includes(message.id)) return;
+        if (readIds.includes(message.id)) {
+          // 12-15 대표 피그마 (13191:6150): 앱 아이콘 숫자는 10 인데 메시지 창에는 2개뿐이었습니다.
+          // 이미 읽은 것의 알림이 알림 창에 그대로 남아(서버 내역으로 먼저 읽음 등) 아이콘 숫자로만 쌓였습니다. 읽은 것은 지웁니다
+          if (message.notificationId) void Notifications.dismissNotificationAsync(message.notificationId).catch(() => undefined);
+          return;
+        }
         if (existing) {
           // 서버 내역으로 먼저 들어온 것에 알림 id·보낸 사람이 나중에 붙을 수 있습니다
           set({ unread: unread.map((m) => (m.id === message.id ? { ...m, ...dropEmpty(message) } : m)) });
@@ -93,6 +100,18 @@ export const useMessageStore = create<MessageState>()(
       closePopup: () => {
         get().readCurrent();
         set({ open: false });
+      },
+      markRead: (id) => {
+        const { unread, open } = get();
+        const target = unread.find((m) => m.id === id);
+        if (!target) return;
+        // 창에 띄우고 있는 맨 앞 것이면 창 쪽 읽음과 같게 (다음 것을 보여 주거나 닫음)
+        if (open && unread[0]?.id === id) {
+          get().readCurrent();
+          return;
+        }
+        if (target.notificationId) void Notifications.dismissNotificationAsync(target.notificationId).catch(() => undefined);
+        set((s) => ({ unread: s.unread.filter((m) => m.id !== id), readIds: [...s.readIds, id].slice(-READ_IDS_KEPT) }));
       },
       setFetchedUntil: (iso) => set({ fetchedUntil: iso }),
     }),

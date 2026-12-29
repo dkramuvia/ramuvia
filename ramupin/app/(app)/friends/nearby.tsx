@@ -36,7 +36,8 @@ export default function NearbyFriendsScreen() {
         </AppText>
       }
     >
-      <Image source={require('../../../assets/images/nearby-radar.png')} style={styles.image} />
+      {/* 12-15 대표 피그마: 파스텔 레이더 아이콘으로 변경 (피그마 그림을 보고 다시 그린 이미지) */}
+      <Image source={require('../../../assets/images/nearby-radar-v33.png')} style={styles.image} />
 
       <ToggleRow
         title={t('friendAdd.nearbyDiscoverable')}

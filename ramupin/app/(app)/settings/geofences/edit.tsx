@@ -32,6 +32,8 @@ const COMPACT_SPACE_GUESS = 200;
 const DRAG_START_PX = 6;
 /** 이보다 빠르게 튕기면 거리와 상관없이 그 방향으로 */
 const FLING_VELOCITY = 0.5;
+/** 지도를 멈추고 이만큼 지나면 주소를 찾습니다 */
+const CENTER_SETTLE_MS = 400;
 
 /**
  * 피그마: 지오펜스 등록 (125:58756 / 이름 입력 125:58789 / 추가됨 125:58855)
@@ -131,11 +133,18 @@ export default function GeofenceEditScreen() {
       return;
     }
     let cancelled = false;
-    void describePlaceReadable(center, () => cancelled).then((p) => {
-      if (!cancelled && p) setAddress(p.address);
-    });
+    // 옮긴 자리의 주소를 찾는 동안 예전 주소를 그대로 두면 바뀌지 않은 것처럼 보이고 그 주소로 저장될 수 있어 비웁니다 ('주소 확인 중')
+    setAddress('');
+    // 지도가 멈추고 잠깐 기다렸다 찾습니다 (12-15 대표 피그마: 네이버 지도에서 주소가 한참 걸리다 좌표로 나옴).
+    // 장소 선택 지도(place-picker)와 같은 방식입니다
+    const timer = setTimeout(() => {
+      void describePlaceReadable(center, () => cancelled).then((p) => {
+        if (!cancelled && p) setAddress(p.address);
+      });
+    }, CENTER_SETTLE_MS);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [center, existing]);
 
@@ -304,7 +313,8 @@ export default function GeofenceEditScreen() {
       />
       <View style={[styles.pinWrap, { paddingBottom: compactSpace }]} pointerEvents="none">
         <View style={styles.pin}>
-          <PlacePin label={name.trim() || t('geofence.name')} />
+          {/* 알림을 켜면 안심존 방패 아이콘 (12-15 대표 피그마: 안심존과 장소 구분) */}
+          <PlacePin label={name.trim() || t('geofence.name')} safe={alertOn} />
         </View>
       </View>
 

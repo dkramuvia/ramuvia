@@ -26,6 +26,9 @@ const MAP_TYPES: Record<Preferences['mapType'], 'standard' | 'satellite' | 'terr
   terrain: 'terrain',
 };
 
+/** 기본(라이트) 지도 스타일. 다크 스타일을 지울 때 씁니다 */
+const NO_MAP_STYLE: [] = [];
+
 /** OS 기본 지도 (Android = Google, iOS = Apple). 무료 등급 기본값 */
 /** 3D 로 볼 때 기울기 (도). 45도면 건물이 입체로 보이고 길도 알아볼 만합니다 */
 const TILT_PITCH = 45;
@@ -98,8 +101,10 @@ export const GoogleMapImpl = forwardRef<MapImplHandle, MapImplProps>(function Go
       initialRegion={{ ...initialCenter, latitudeDelta: initialDelta, longitudeDelta: initialDelta }}
       mapPadding={padding}
       mapType={MAP_TYPES[mapType]}
-      // 위성·지형에서는 어두운 스타일이 적용되지 않습니다
-      customMapStyle={nightMode && mapType === 'road' ? DARK_MAP_STYLE : undefined}
+      // 위성·지형에서는 어두운 스타일이 적용되지 않습니다.
+      // 라이트로 돌아올 때는 빈 스타일([])을 넘겨야 합니다. undefined 를 넘기면 안드로이드가 스타일을 지우지 않아
+      // 다크 → 라이트로 바꿔도 지도가 어두운 채였습니다 (12-15 대표 피그마, react-native-maps MapView.setMapStyle 이 null 을 무시)
+      customMapStyle={nightMode && mapType === 'road' ? DARK_MAP_STYLE : NO_MAP_STYLE}
       // 구글 지도에 들어 있는 실시간 교통 (설정 > 지도 > 실시간 도로 상황)
       showsTraffic={!!traffic}
       toolbarEnabled={false}

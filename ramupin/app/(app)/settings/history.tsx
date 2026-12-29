@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { feedApi } from '@/api';
 import { AppText, BottomNav, ChipTabs, Header, Popup, QueryState } from '@/components/ui';
 import { openHistoryItem } from '@/features/alerts/historyDetail';
+import { useMessageStore } from '@/features/alerts/messageStore';
 import i18n from '@/i18n';
 import { useHistory, useJourney, useJourneyStats } from '@/features/settings/queries';
 import { formatDistance, usePreferencesStore } from '@/stores/preferencesStore';
@@ -20,26 +21,60 @@ import { formatDate, formatTimeOfDay } from '@/utils/time';
 /** views: 위치 확인 기록. 따로 있던 메뉴를 히스토리 탭으로 합쳤습니다 (대표 리포트 2차 111) */
 type Tab = 'all' | 'safety' | 'place' | 'views';
 
-/** 대표 리포트 95: 종류마다 아이콘 (있는 그림을 나눠 씁니다). 서버가 새 종류를 보내면 DEFAULT_ICON */
+/**
+ * 대표 리포트 95: 종류마다 아이콘. 서버가 새 종류를 보내면 DEFAULT_ICON.
+ * 12-15 대표 피그마 (13191:6156): 히스토리 내용에 맞는 아이콘으로 — 예약메시지·안전지역이동·한 장소에 오래 머묾·배터리잔량·
+ * SOS기록·친구요청·배터리방전·위치확인안됨·전화기 꺼짐·내위치 확인. 피그마의 새 그림은 아직 앱에 없어
+ * 있는 그림 중 가장 가까운 것을 씁니다 (TODO: 피그마에서 그림을 받으면 assets/icons/history-*.png 로 바꿈)
+ */
+const ICON = {
+  scheduled: require('../../../assets/icons/settings/scheduled-message.png'),
+  zoneMove: require('../../../assets/icons/settings/map.png'),
+  longStay: require('../../../assets/icons/settings/location-collect.png'),
+  battery: require('../../../assets/icons/alert-battery.png'),
+  batteryDead: require('../../../assets/icons/history-battery.png'),
+  phoneOff: require('../../../assets/icons/alert-no-movement.png'),
+  sos: require('../../../assets/icons/settings/sos-history.png'),
+  friendRequest: require('../../../assets/icons/settings/friends.png'),
+  gpsLost: require('../../../assets/icons/map-my-location.png'),
+  myLocationChecked: require('../../../assets/icons/settings/watchers.png'),
+};
 const EVENT_ICONS: Record<HistoryEventType, number> = {
-  sos: require('../../../assets/icons/history-sos.png'),
-  geofenceArrive: require('../../../assets/icons/history-safezone.png'),
-  geofenceLeave: require('../../../assets/icons/history-safezone.png'),
-  batteryLow: require('../../../assets/icons/history-battery.png'),
-  gpsLost: require('../../../assets/icons/feed-checked.png'),
-  noMovement: require('../../../assets/icons/alert-no-movement.png'),
+  sos: ICON.sos,
+  geofenceArrive: ICON.zoneMove,
+  geofenceLeave: ICON.zoneMove,
+  batteryLow: ICON.battery,
+  gpsLost: ICON.gpsLost,
+  noMovement: ICON.longStay,
   speeding: require('../../../assets/icons/alert-speeding.png'),
   dangerZone: require('../../../assets/icons/history-sos.png'),
   nearby: require('../../../assets/icons/feed-nearby.png'),
-  friendRequest: require('../../../assets/icons/card-request.png'),
+  friendRequest: ICON.friendRequest,
   placeShared: require('../../../assets/icons/card-place.png'),
   notice: require('../../../assets/icons/card-request.png'),
 };
 const DEFAULT_ICON = require('../../../assets/icons/card-request.png');
+
+/**
+ * 같은 종류 안에서도 내용에 따라 아이콘을 나눕니다 (12-15 대표 피그마).
+ * 배터리 갈래는 단계로 셋: 'low' = 배터리잔량, 'zero' = 배터리방전, 그 밖('3h' 등) = 전화기가 꺼진 지 N시간
+ */
+function eventIcon(event: HistoryEvent): number {
+  const payload = (event.payload ?? {}) as { kind?: unknown; stage?: unknown };
+  if (event.type === 'batteryLow') {
+    const stage = event.detail?.stage ?? (typeof payload.stage === 'string' ? payload.stage : undefined);
+    if (stage === 'zero') return ICON.batteryDead;
+    if (stage && stage !== 'low') return ICON.phoneOff;
+    return ICON.battery;
+  }
+  if (event.type === 'notice' && (event.id.startsWith('scheduled-') || payload.kind === 'scheduledMessage')) return ICON.scheduled;
+  return EVENT_ICONS[event.type] ?? DEFAULT_ICON;
+}
 const FEED_ICONS: Partial<Record<FeedItemType, number>> = {
   stay: require('../../../assets/icons/feed-stay.png'),
   nearby: require('../../../assets/icons/feed-nearby.png'),
-  checkedLocation: require('../../../assets/icons/feed-checked.png'),
+  // 12-15 대표 피그마: '내위치 확인' (친구가 내 위치를 확인함)
+  checkedLocation: ICON.myLocationChecked,
 };
 const PLACE_PIN = require('../../../assets/icons/place-pin.png');
 
@@ -107,12 +142,35 @@ function byDay<T extends { createdAt: string }>(items: T[]) {
  * 기록 한 줄. 대표 리포트 2차 109: 칸이 너무 커서 한 화면에 몇 개 안 보였습니다.
  * 아이콘을 작게, 시각을 같은 줄 오른쪽에 두어 높이를 절반쯤으로 줄였습니다
  */
-function HistoryRow({ icon, message, time, sos, onPress }: { icon?: number; message: string; time: string; sos?: boolean; onPress?: () => void }) {
+function HistoryRow({
+  icon,
+  message,
+  time,
+  sos,
+  isNew,
+  onPress,
+}: {
+  icon?: number;
+  message: string;
+  time: string;
+  sos?: boolean;
+  /** 아직 읽지 않은 받은 메시지 (12-15 대표 피그마: NEW 로 표시, 내용을 보면 사라짐) */
+  isNew?: boolean;
+  onPress?: () => void;
+}) {
   const styles = useStyles();
   const colors = useColors();
+  const { t } = useTranslation();
   return (
     <Pressable accessibilityRole="button" disabled={!onPress} onPress={onPress} style={[styles.eventCard, sos && styles.eventSos]}>
       {icon ? <Image source={icon} style={styles.eventIcon} /> : null}
+      {isNew ? (
+        <View style={styles.newBadge}>
+          <AppText variant="microBold" color={colors.white}>
+            {t('history.new')}
+          </AppText>
+        </View>
+      ) : null}
       {/* SOS 칸은 늘 연분홍이라 그 위 글자도 고정으로 어둡게 (테마를 따르면 다크에서 안 보입니다) */}
       <AppText variant="body2Bold" color={sos ? ON_SOS : colors.text} style={styles.flex}>
         {message}
@@ -161,6 +219,9 @@ function EventHistory({ category }: { category?: 'safety' }) {
   const { data: events = [], isLoading, isError, refetch } = useHistory(category);
   // 받은 예약 메시지·공지 같은 글 알림. 눌러도 아무것도 안 떠 내용을 볼 수 없었습니다 (대표 리포트 12-07)
   const [notice, setNotice] = useState<HistoryEvent | null>(null);
+  // 12-15 대표 피그마 (13191:6150): 새로 받은 메시지는 NEW. 지도 편지 아이콘의 '읽지 않은 메시지'와 같은 목록입니다
+  const unread = useMessageStore((s) => s.unread);
+  const unreadIds = useMemo(() => new Set(unread.map((m) => m.id)), [unread]);
 
   const sections = useMemo(() => byDay<HistoryEvent>(events), [events]);
 
@@ -187,12 +248,18 @@ function EventHistory({ category }: { category?: 'safety' }) {
         )}
         renderItem={({ item }) => (
           <HistoryRow
-            icon={EVENT_ICONS[item.type] ?? DEFAULT_ICON}
+            icon={eventIcon(item)}
             message={item.message}
             time={formatTimeOfDay(item.createdAt)}
             sos={item.type === 'sos'}
+            isNew={unreadIds.has(item.id)}
             // 대표 리포트 4차: 예시('지원님')가 아니라 그 알림의 실제 값으로 엽니다 (historyDetail.ts)
-            onPress={() => (item.type === 'notice' ? setNotice(item) : void openHistoryItem(item))}
+            onPress={() => {
+              // 내용을 열면 읽음 → NEW 와 지도 편지 아이콘에서 빠집니다
+              if (unreadIds.has(item.id)) useMessageStore.getState().markRead(item.id);
+              if (item.type === 'notice') setNotice(item);
+              else void openHistoryItem(item);
+            }}
           />
         )}
       />
@@ -363,6 +430,7 @@ const useStyles = makeStyles((colors) => ({
   },
   eventSos: { backgroundColor: '#F9D3CE' },
   eventIcon: { width: 28, height: 28 },
+  newBadge: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.sm, backgroundColor: colors.sos },
   placeHeader: { gap: 12, paddingVertical: 12 },
   summaryRow: { flexDirection: 'row', alignItems: 'center' },
   visited: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },

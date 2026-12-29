@@ -18,7 +18,8 @@ export default function GroupCreateScreen() {
   const styles = useStyles();
   const colors = useColors();
   const { t } = useTranslation();
-  const { groupId } = useLocalSearchParams<{ groupId?: string }>();
+  // with: 1:1 대화방에서 '대화 상대 추가' 로 왔을 때 그 친구를 미리 골라 둡니다 (12-15 대표 피그마)
+  const { groupId, with: withId } = useLocalSearchParams<{ groupId?: string; with?: string }>();
   const isInvite = !!groupId;
 
   const { data: friends = [] } = useFriends();
@@ -26,7 +27,7 @@ export default function GroupCreateScreen() {
   const invite = useInviteToGroup(groupId ?? '');
 
   const [query, setQuery] = useState('');
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => (withId ? [withId] : []));
 
   // 초대 모드에서는 이미 그룹에 있는 친구를 뺍니다
   const candidates = useMemo(() => {

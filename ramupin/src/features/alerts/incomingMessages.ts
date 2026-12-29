@@ -118,4 +118,12 @@ export function useIncomingMessages() {
     });
     return () => sub.remove();
   }, [isSignedIn]);
+
+  // 12-15 대표 피그마 (13191:6150): 앱 아이콘 숫자(10)와 메시지 창(2개)이 달랐습니다.
+  // 아이콘 숫자를 읽지 않은 메시지 수에 맞춥니다 (숫자를 따로 받는 런처만. 알림 수로 세는 런처는 위 receive 의 지우기로 맞춤)
+  const unreadCount = useMessageStore((s) => s.unread.length);
+  useEffect(() => {
+    if (!isSignedIn) return;
+    void Notifications.setBadgeCountAsync(unreadCount).catch(() => undefined);
+  }, [isSignedIn, unreadCount]);
 }

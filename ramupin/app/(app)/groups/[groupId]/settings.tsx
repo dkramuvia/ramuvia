@@ -9,6 +9,8 @@ import { Pressable, View } from 'react-native';
 import { groupsApi } from '@/api/endpoints/groups';
 import { AppText, Avatar, ChipTabs, MenuItem, Popup, QueryState, Screen, ToggleRow } from '@/components/ui';
 import { forgetRoom } from '@/features/chat/queries';
+import { RequestSentPopup } from '@/features/friends/RequestSentPopup';
+import { useFriends, useSendFriendRequest } from '@/features/friends/queries';
 import { useGroup, useGroupAdmin, useInviteLink, useLeaveGroup } from '@/features/groups/queries';
 import { ReportSheet, type ReportTarget } from '@/features/safety/ReportSheet';
 import { useIsMe } from '@/stores/authStore';
@@ -52,6 +54,13 @@ function DirectRoomSettings({ groupId }: { groupId: string }) {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const other = group?.members.find((m) => !isMe(m.id));
+  // 12-15 대표 피그마 "대화방에서 친구 추가가 안됩니다": 1:1 방에는 사람을 더할 곳이 없었습니다.
+  //   친구면 → 이 친구를 넣은 채로 새 그룹 대화방 만들기 (1:1 방은 두 사람 방이라 그대로 두고 새 방을 만듭니다)
+  //   친구가 아니면(삭제한 친구 등) → 이 사람에게 친구 요청
+  const { data: friends, isSuccess: friendsLoaded } = useFriends();
+  const isFriend = !!other && !!friends?.some((f) => f.id === other.id);
+  const sendRequest = useSendFriendRequest();
+  const [sentTo, setSentTo] = useState<string | null>(null);
 
   const onLeave = () =>
     leave.mutate(undefined, {
@@ -79,6 +88,31 @@ function DirectRoomSettings({ groupId }: { groupId: string }) {
       {other?.myShareLevel ? (
         <MenuItem label={t('chat.directShare')} onPress={() => router.push(`/settings/share/${other.id}?from=people`)} />
       ) : null}
+      {other && friendsLoaded && isFriend ? (
+        <MenuItem
+          variant="plain"
+          label={t('chat.addToChat')}
+          icon={<Ionicons name="person-add-outline" size={22} color={colors.text} />}
+          onPress={() => router.push({ pathname: '/groups/create', params: { with: other.id } })}
+        />
+      ) : null}
+      {other && friendsLoaded && !isFriend ? (
+        <MenuItem
+          variant="plain"
+          label={t('chat.addFriend', { name: other.nickname })}
+          icon={<Ionicons name="person-add-outline" size={22} color={colors.text} />}
+          onPress={() =>
+            !sendRequest.isPending &&
+            sendRequest.mutate(
+              { userId: other.id },
+              {
+                onSuccess: (result) =>
+                  result.status === 'accepted' ? showToast(t('friendAdd.becameFriends', { name: other.nickname })) : setSentTo(other.nickname),
+              },
+            )
+          }
+        />
+      ) : null}
       {other ? (
         <MenuItem
           variant="plain"
@@ -105,6 +139,7 @@ function DirectRoomSettings({ groupId }: { groupId: string }) {
         onConfirm={onLeave}
       />
       <ReportSheet target={reporting} onClose={() => setReporting(null)} onDone={(blocked) => blocked && router.dismissTo('/people')} />
+      <RequestSentPopup nickname={sentTo} onClose={() => setSentTo(null)} />
     </Screen>
   );
 }

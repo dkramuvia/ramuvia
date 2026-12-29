@@ -47,27 +47,39 @@ type Entry = { key: string; icon: ImageSourcePropType; href: Href | 'myLocation'
 /**
  * 피그마 v2.6 나의 프로필 (7023:54135, 펼침 7045:54673).
  * 예전에는 나의 프로필 → 설정을 한 번 더 눌러 들어갔는데, v2.6 에서 앱 메뉴 구조 그대로 한 화면에 펼쳤습니다 (디자이너 11-10).
- * 피그마의 '설정' 아래 두 번째 '위치수집'은 '프라이버시'와 겹쳐 한 번만 둡니다.
+ *
+ * 12-15 대표 피그마 (13185:52322) 메뉴 위치·이름 수정:
+ *   내 위치 정보(구역 없이 맨 위) → 안전(안전지역·예약 메시지·안전 & SOS) → 프라이버시(내위치 숨기기·알림 설정·나를 보는 사람들)
+ *   → 기록(기록 보기·SOS 기록) → 친구 · 그룹(등록 친구·사진공유 그룹) → 설정(지도·언어 · 지역·위치 수집)
+ *   → 계정(구독관리·계정 관리) → 법적 고지 → 라무핀 정보.
+ *   그림에서 빨간 글자는 '안전 & SOS' 하나뿐이라 SOS 기록은 보통 글자로 둡니다.
  */
+const TOP_ITEM: Entry = { key: 'myLocation', icon: ICONS.locationInfo, href: 'myLocation' };
+
 const SECTIONS: { key: string; items: Entry[] }[] = [
+  {
+    key: 'safety',
+    items: [
+      { key: 'safeZone', icon: ICONS.safeZone, href: '/settings/geofences' },
+      { key: 'messages', icon: ICONS.scheduledMessage, href: '/settings/scheduled-messages' },
+      { key: 'safety', icon: ICONS.safetySos, href: '/settings/safety', danger: true },
+    ],
+  },
   {
     key: 'privacy',
     items: [
-      { key: 'myLocation', icon: ICONS.locationInfo, href: 'myLocation' },
       { key: 'hideMode', icon: ICONS.hideMode, href: '/settings/hide-mode' },
       { key: 'notifications', icon: ICONS.notifications, href: '/settings/notifications' },
-      { key: 'safeZone', icon: ICONS.safeZone, href: '/settings/geofences' },
-      { key: 'location', icon: ICONS.locationCollect, href: '/settings/location' },
       // 피그마 v3.1: 지금 내 위치를 보는 사람들 (보완 4.12 위치 공유 중 알림 화면)
       { key: 'watchers', icon: ICONS.watchers, href: '/sharing-reminder' },
     ],
   },
   {
-    key: 'safety',
+    key: 'records',
     items: [
-      { key: 'safety', icon: ICONS.safetySos, href: '/settings/safety', danger: true },
-      { key: 'sosHistory', icon: ICONS.sosHistory, href: '/sos-received', danger: true },
-      { key: 'messages', icon: ICONS.scheduledMessage, href: '/settings/scheduled-messages' },
+      // 위치 확인 기록은 히스토리의 '위치 확인' 탭으로 합쳤습니다 (대표 리포트 2차 111)
+      { key: 'history', icon: ICONS.locationInfo, href: '/settings/history' },
+      { key: 'sosHistory', icon: ICONS.sosHistory, href: '/sos-received' },
     ],
   },
   {
@@ -77,19 +89,18 @@ const SECTIONS: { key: string; items: Entry[] }[] = [
       { key: 'groups', icon: ICONS.group, href: '/settings/groups' },
     ],
   },
-  { key: 'account', items: [{ key: 'premium', icon: ICONS.premium, href: '/plans/my-plan' }] },
-  {
-    key: 'records',
-    items: [
-      // 위치 확인 기록은 히스토리의 '위치 확인' 탭으로 합쳤습니다 (대표 리포트 2차 111)
-      { key: 'history', icon: ICONS.locationInfo, href: '/settings/history' },
-    ],
-  },
   {
     key: 'settings',
     items: [
       { key: 'map', icon: ICONS.map, href: '/settings/map' },
       { key: 'languageRegion', icon: ICONS.language, href: '/settings/language' },
+      { key: 'location', icon: ICONS.locationCollect, href: '/settings/location' },
+    ],
+  },
+  {
+    key: 'account',
+    items: [
+      { key: 'premium', icon: ICONS.premium, href: '/plans/my-plan' },
       { key: 'account', icon: ICONS.document, href: '/settings/account' },
     ],
   },
@@ -175,27 +186,23 @@ export default function MyProfileScreen() {
       // 대표 리포트 93: 오른쪽 위 톱니는 아래 메뉴와 같은 화면이라 뺐습니다
     >
       <ProfileCard onPress={() => router.push('/settings/profile-edit')} />
+      {/* 12-15 대표 피그마: 내 위치 정보는 구역 제목 없이 프로필 바로 아래 */}
+      <MenuRow label={t(`settingsHome.${TOP_ITEM.key}`)} icon={TOP_ITEM.icon} onPress={() => void toggleLocation()} />
+      {open ? locationCard : null}
       {SECTIONS.map((section) => (
         <Fragment key={section.key}>
           <View style={styles.sectionRow}>
             <AppText variant="listTitle">{t(`settingsHome.section.${section.key}`)}</AppText>
           </View>
-          {section.items.map((item) =>
-            item.href === 'myLocation' && open ? (
-              <Fragment key={item.key}>
-                <MenuRow label={t(`settingsHome.${item.key}`)} icon={item.icon} onPress={toggleLocation} />
-                {locationCard}
-              </Fragment>
-            ) : (
-              <MenuRow
-                key={item.key}
-                label={t(`settingsHome.${item.key}`)}
-                icon={item.icon}
-                color={item.danger ? colors.danger : undefined}
-                onPress={() => (item.href === 'myLocation' ? void toggleLocation() : router.push(item.href))}
-              />
-            ),
-          )}
+          {section.items.map((item) => (
+            <MenuRow
+              key={item.key}
+              label={t(`settingsHome.${item.key}`)}
+              icon={item.icon}
+              color={item.danger ? colors.danger : undefined}
+              onPress={() => (item.href === 'myLocation' ? void toggleLocation() : router.push(item.href))}
+            />
+          ))}
         </Fragment>
       ))}
     </Screen>

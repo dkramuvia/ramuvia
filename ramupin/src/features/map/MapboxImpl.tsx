@@ -186,20 +186,23 @@ export const MapboxImpl = forwardRef<MapImplHandle, MapImplProps>(function Mapbo
         pending.current = null;
       }}
       onMapIdle={
-        onVisibleDelta || onVisibleArea
+        onVisibleDelta || onVisibleArea || onCenterChange
           ? (state) => {
+              // 가운데 좌표는 멈췄을 때 한 번만 알립니다 (아래 onCameraChanged 설명)
+              const center = { latitude: state.properties.center[1], longitude: state.properties.center[0] };
+              if (onCenterChange && !isNullIsland(center)) onCenterChange(center);
               const { ne, sw } = state.properties.bounds;
               onVisibleDelta?.(Math.abs(ne[1] - sw[1]));
               onVisibleArea?.({ south: Math.min(sw[1], ne[1]), north: Math.max(sw[1], ne[1]), west: Math.min(sw[0], ne[0]), east: Math.max(sw[0], ne[0]) });
             }
           : undefined
       }
+      // 12-15 대표 피그마: Mapbox 에서 자리를 옮겨도 안심존 주소가 안 바뀌었습니다. 카메라 변경은 움직이는 동안 계속 와서
+      // 가운데 좌표를 여기서 알리면 주소 찾기가 끝나기 전에 계속 새로 시작돼 버려졌습니다. 멈췄을 때(onMapIdle)만 알립니다
       onCameraChanged={
-        onCenterChange || onUserGesture
+        onUserGesture
           ? (state) => {
-              if (state.gestures.isGestureActive) onUserGesture?.();
-              const center = { latitude: state.properties.center[1], longitude: state.properties.center[0] };
-              if (!isNullIsland(center)) onCenterChange?.(center);
+              if (state.gestures.isGestureActive) onUserGesture();
             }
           : undefined
       }

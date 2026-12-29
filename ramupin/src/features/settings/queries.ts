@@ -102,11 +102,33 @@ export function useSaveGeofence() {
     onError: (error) => showToast(serverMessage(error) ?? i18n.t('common.requestFailed')),
   });
 }
+/**
+ * 장소 삭제. 12-15 대표 피그마 '안전지역 삭제가 안됨': 실패해도 아무 안내가 없어 지워지지 않은 채 창만 남았습니다.
+ * 누르는 즉시 목록에서 빼고, 실패하면 이유를 알려 주며 목록을 되돌립니다.
+ * 이미 지워진 장소(다른 기기에서 지움 → 404)는 지워진 것으로 봅니다
+ */
 export function useRemoveGeofence() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: geofencesApi.remove,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.geofences }),
+    mutationFn: async (id: string) => {
+      try {
+        await geofencesApi.remove(id);
+      } catch (error) {
+        if (isAxiosError(error) && error.response?.status === 404) return;
+        throw error;
+      }
+    },
+    onMutate: async (id: string) => {
+      await queryClient.cancelQueries({ queryKey: keys.geofences });
+      const before = queryClient.getQueryData<Geofence[]>(keys.geofences);
+      if (before) queryClient.setQueryData<Geofence[]>(keys.geofences, before.filter((g) => g.id !== id));
+      return { before };
+    },
+    onError: (error, _id, context) => {
+      if (context?.before) queryClient.setQueryData(keys.geofences, context.before);
+      showToast(serverMessage(error) ?? i18n.t('common.requestFailed'));
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.geofences }),
   });
 }
 

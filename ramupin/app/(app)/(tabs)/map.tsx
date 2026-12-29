@@ -59,15 +59,27 @@ const FALLBACK_CENTER: LatLng = { latitude: 37.4979, longitude: 127.0276 };
 const SHEET_HEIGHT = 370;
 /** 시트 맨 위 '친구 (N)' 줄 높이 */
 const SHEET_HEADER_HEIGHT = 36;
-// 내렸을 때 높이: 손잡이 탭(21) + '친구 (N)' 줄. 피그마 v3.1 지도 메인(7091:72975)과
+/**
+ * 손잡이 높이 (SnapSheet compactHandle: 위아래 6 + 막대 4).
+ * 12-15 대표 피그마: 손잡이를 시트 위에 얹은 탭(21, 뒤가 비침)으로 두니 광고와 메뉴 사이가 넓어 보였고,
+ * '최근 사진' 처럼 막대가 시트 안으로 들어오게 해 달라고 하셨습니다. 광고는 시트 윗변에 바로 붙습니다
+ */
+const SHEET_HANDLE_HEIGHT = 16;
+// 내렸을 때 높이: 손잡이 + '친구 (N)' 줄. 피그마 v3.1 지도 메인(7091:72975)과
 // 대표 리포트 3차(슬라이드를 계속 내리면 사라짐): 끝까지 내려도 '친구 (N)' 줄은 메뉴 위에 남깁니다
-const SHEET_COLLAPSED = 21 + SHEET_HEADER_HEIGHT;
+const SHEET_COLLAPSED = SHEET_HANDLE_HEIGHT + SHEET_HEADER_HEIGHT;
 /** 지역명·날씨 줄이 차지하는 높이 (안전 영역 아래). 내 마커가 그 뒤에 숨지 않게 지도 위쪽 여백으로 씁니다 */
 const TOP_ROW_HEIGHT = 100;
 /** 피그마 v3.1 공용 컨트롤 (11-16): 지도 메인 버튼은 입체(클레이) 아이콘. 순서는 내위치 · 로드뷰 · SOS */
 const ICON_SOS = require('../../../assets/icons/map-sos.png');
 const ICON_MY_LOCATION = require('../../../assets/icons/map-my-location.png');
 const ICON_STREET_VIEW = require('../../../assets/icons/map-street-view.png');
+/** 오른쪽 위 내 얼굴(설정 가기) 크기. 12-15 대표 피그마: 지금보다 조금 크게 (예전 60) */
+const FACE_SIZE = 72;
+/** 내위치·거리뷰 버튼 크기: 얼굴의 반 (12-15 대표 피그마) */
+const CLAY_SIZE = FACE_SIZE / 2;
+/** 버튼이 작아져도 누르기 쉽게 둘레까지 눌리게 */
+const CLAY_HIT_SLOP = 8;
 /** 대표 리포트 3차: 지도 한 곳을 이만큼 누르고 있으면 그 자리를 안심존으로 등록할지 묻습니다 */
 const HOLD_TO_ADD_ZONE_MS = 3000;
 /**
@@ -144,6 +156,14 @@ export default function MapScreen() {
    * 손으로 지도를 움직이거나 친구를 활성화하면 꺼지고, 나의 위치 버튼으로 다시 켭니다
    */
   const [following, setFollowing] = useState(true);
+  /** 친구를 눌러 지도가 그 친구를 따라가는 중이면 그 친구와 마지막으로 옮겨 간 위치 (아래 followFriend 효과) */
+  const followFriend = useRef<{ id: string; latitude: number; longitude: number } | null>(null);
+  /** '한 번에 모든 친구 보기': 지도 탭이 보이면 한 번 맞출 차례인지 (아래 fitPending 효과) */
+  const fitPending = useRef(true);
+  const [fitRequest, setFitRequest] = useState(0);
+  const fitAllRef = useRef(fitAllFriends);
+  // People 탭에서 친구를 보여 달라고 온 요청 (아래 focus 효과 설명)
+  const { focus, at: focusAt } = useLocalSearchParams<{ focus?: string; at?: string }>();
   /**
    * 로드뷰 고르기 (피그마 v3.3): 로드뷰 버튼을 누르면 켜지고, 그동안 지도에서 누른 곳의 로드뷰를 엽니다.
    * 로드뷰에서 뒤로 오면 그대로 켜져 있어 다른 곳을 또 누를 수 있고, 버튼을 다시 누르면 꺼집니다
@@ -308,6 +328,12 @@ export default function MapScreen() {
       // 뒤에 있는 동안 친구를 보여 달라고 했으면 나로 되돌리지 않습니다 (12-04 이동수신 보고서 문제 4)
       if (friendFocusAt.current > since) return;
       setActiveId('me');
+      // '한 번에 모든 친구 보기' 를 켰으면 앱을 다시 열 때도 모두 보이게 맞춥니다 (12-15 대표 피그마, 아래 fitPending)
+      if (fitAllRef.current) {
+        fitPending.current = true;
+        setFitRequest((n) => n + 1);
+        return;
+      }
       setFollowing(true);
       if (latestLocation.current) mapRef.current?.moveTo(latestLocation.current);
     });
@@ -317,19 +343,40 @@ export default function MapScreen() {
   // 친구를 활성화하면 그 친구를 보는 중이라 따라가기를 멈춥니다
   useEffect(() => {
     if (activeId !== 'me') setFollowing(false);
+    // 다른 사람을 고르면 앞서 고른 친구 따라가기(followFriend)는 끝납니다
+    if (followFriend.current && followFriend.current.id !== activeId) followFriend.current = null;
   }, [activeId]);
 
-  // 설정 > 지도 "모든 친구 보이게 축소": 친구 위치가 오면 한 번, 나와 친구들이 다 들어오게 맞춥니다
-  const fittedOnce = useRef(false);
+  /**
+   * 설정 > 지도 "한 번에 모든 친구 보기" (지도를 열면 모두가 보이도록 자동으로 축소).
+   * 12-15 대표 피그마 '여기 설정을 해도 변화가 없음': 예전에는 앱을 켠 뒤 딱 한 번만 맞춰서, 설정에서 켜고 지도로 돌아와도
+   * (그때 지도는 설정 화면 뒤에 가려져 있어 맞춤이 보이지 않거나 무시됨) 아무 변화가 없었습니다.
+   * 이제 지도 탭이 보일 때마다(다른 화면에서 돌아올 때·앱으로 돌아올 때) 한 번씩, 나와 친구들이 다 들어오게 맞춥니다.
+   * 친구를 눌러 보고 있거나 People 에서 친구를 보여 달라고 왔으면(focus) 그 친구가 먼저입니다
+   */
   useEffect(() => {
-    if (!fitAllFriends || fittedOnce.current || !location) return;
+    fitAllRef.current = fitAllFriends;
+  }, [fitAllFriends]);
+  useEffect(() => {
+    if (!focused) {
+      fitPending.current = true;
+      return;
+    }
+    if (!fitPending.current) return;
+    // 꺼져 있거나 친구를 보고 있으면(보여 달라고 왔으면) 이번에는 맞추지 않습니다
+    if (!fitAllFriends || focus || activeId !== 'me') {
+      fitPending.current = false;
+      return;
+    }
+    // 내 위치·친구 위치가 아직 없으면 올 때까지 기다립니다
+    if (!location) return;
     const others = friends.flatMap((f) => (f.location ? [{ latitude: f.location.latitude, longitude: f.location.longitude }] : []));
     if (others.length === 0) return;
-    fittedOnce.current = true;
+    fitPending.current = false;
     // 다 보이게 맞춘 화면을 따라가기가 곧바로 내 위치로 되돌리지 않게 합니다
     setFollowing(false);
     mapRef.current?.fitTo([location, ...others]);
-  }, [fitAllFriends, friends, location]);
+  }, [fitAllFriends, friends, location, focused, focus, activeId, fitRequest]);
 
   const signal = gpsSignal(location?.accuracy ?? null);
   // 거리뷰(로드뷰)는 네이버에만 있습니다. 구글·Mapbox 지도일 때는 버튼을 숨깁니다 (대표님 10-12)
@@ -382,7 +429,24 @@ export default function MapScreen() {
       setTimeout(() => mapRef.current?.moveTo(target, 0.006), SHEET_SETTLE_MS);
     }
     sheetRef.current?.snapToIndex(0);
+    followFriend.current = { id: friend.id, latitude: friend.location.latitude, longitude: friend.location.longitude };
   };
+
+  /**
+   * 12-15 대표 피그마 '친구 위치를 누를 때 친구 위치로 안 가는 경우가 있음' (12-24 에 목록이 접히는 경우는 고침).
+   * 남은 경우: 친구를 누르면 서버에 있던 마지막 위치로 가는데, 곧 실시간(LIVE) 첫 위치가 오면 핀만 멀리 옮겨 가고
+   * 지도는 예전 자리에 남아 친구가 화면 밖에 있었습니다. 고른 친구의 위치가 새로 오면 지도도 따라갑니다
+   * (내 위치 따라가기와 같음). 손으로 지도를 움직이거나 다른 사람을 고르면 멈춥니다
+   */
+  useEffect(() => {
+    const follow = followFriend.current;
+    const loc = activeFriend?.location;
+    if (!follow || !loc || activeFriend.id !== follow.id) return;
+    if (loc.latitude === follow.latitude && loc.longitude === follow.longitude) return;
+    followFriend.current = { id: follow.id, latitude: loc.latitude, longitude: loc.longitude };
+    mapRef.current?.panTo(loc);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFriend?.id, activeFriend?.location?.latitude, activeFriend?.location?.longitude]);
 
   /**
    * People 탭에서 친구를 누르면 /map?focus=친구id&at=누른시각 으로 옵니다.
@@ -391,7 +455,6 @@ export default function MapScreen() {
    *    focus 가 지워지지 않아 같은 친구를 다시 눌러도 아무 일이 없습니다 → 지도 탭이 보인 뒤에 처리합니다
    * 2. at 이 바뀌면 같은 친구를 또 눌러도 다시 보여 줍니다
    */
-  const { focus, at: focusAt } = useLocalSearchParams<{ focus?: string; at?: string }>();
   useEffect(() => {
     if (!focus) return;
     // 아직 못 보여 줬어도 요청은 받은 것 (앱으로 돌아올 때 나로 되돌리지 않게)
@@ -402,6 +465,12 @@ export default function MapScreen() {
     if (!friend) return;
     router.setParams({ focus: undefined, at: undefined });
     focusFriend(friend);
+    // 12-15 대표 피그마(친구로 안 가는 경우): People 에서 막 넘어와 지도가 다시 보이는 중이면 첫 이동이 무시될 때가 있어,
+    // 화면이 자리 잡은 뒤 한 번 더 옮깁니다. 그 사이 손으로 움직였거나 다른 사람을 골랐으면 하지 않습니다
+    setTimeout(() => {
+      const follow = followFriend.current;
+      if (follow?.id === friend.id) mapRef.current?.moveTo({ latitude: follow.latitude, longitude: follow.longitude }, 0.006);
+    }, SHEET_SETTLE_MS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus, focusAt, friends, focused]);
 
@@ -721,6 +790,7 @@ export default function MapScreen() {
         }}
         onUserGesture={() => {
           setFollowing(false);
+          followFriend.current = null;
           cancelHold();
         }}
         onVisibleDelta={setVisibleDelta}
@@ -772,13 +842,14 @@ export default function MapScreen() {
           </View>
           <View style={styles.topButtons}>
             <Pressable accessibilityLabel={t('map.profile')} onPress={() => router.push('/settings')}>
-              {/* 12-11 대표 에러리포트: 내 정보(내 사진)를 크게 */}
-              <Avatar name={me?.nickname ?? ''} imageUrl={me?.avatarUrl} size={60} />
+              {/* 12-11 대표 에러리포트: 내 정보(내 사진)를 크게. 12-15 대표 피그마: 조금 더 크게 (설정에 빨리 들어가게) */}
+              <Avatar name={me?.nickname ?? ''} imageUrl={me?.avatarUrl} size={FACE_SIZE} />
             </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('map.myLocation')}
               disabled={!location}
+              hitSlop={CLAY_HIT_SLOP}
               onPress={() => {
                 if (!location) return;
                 // 다시 나를 따라갑니다
@@ -796,6 +867,7 @@ export default function MapScreen() {
               accessibilityRole="button"
               accessibilityLabel={t('map.streetView')}
               accessibilityState={{ selected: roadviewPick }}
+              hitSlop={CLAY_HIT_SLOP}
               onPress={() => {
                 if (!can('premiumMap')) {
                   showToast(t('streetView.premiumOnly', { plan: PLAN_NAMES[minPlanFor('premiumMap')] }));
@@ -887,7 +959,7 @@ export default function MapScreen() {
         collapseOnBack
         // 아래 메뉴가 지도 위에 떠 있어서(탭 _layout) 시트는 메뉴 위에 둡니다
         bottomInset={navHeight}
-        tabHandle
+        compactHandle
         above={
           clusterPick ? (
             <ClusterPicker friends={clusterPick} onPick={focusFriend} onClose={() => setClusterPick(null)} />
@@ -1097,7 +1169,8 @@ const useStyles = makeStyles((colors) => ({
   topRow: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: layout.screenPadding, paddingTop: 8 },
   addressBlock: { flex: 1, gap: 4 },
   address: { flex: 1 },
-  topButtons: { alignItems: 'flex-end', gap: 12, paddingTop: 8 },
+  // 작아진 내위치·거리뷰 버튼은 얼굴 아래 가운데에 둡니다 (12-15 대표 피그마 시안)
+  topButtons: { alignItems: 'center', gap: 12, paddingTop: 8 },
   // 피그마 v3.1 지도 메인 (953 폭 → 402): SOS 251 → 약 88, 내위치·로드뷰 약 72. 그림 자체에 바닥 그림자가 있어 바탕을 깔지 않습니다
   // 날씨 배지 바로 아래라, 이미지의 투명 여백까지 눌리는 SOS 가 날씨를 누를 때 열렸습니다 (12-04 보고서).
   // 그래서 눌리는 곳은 그림 아래쪽 72×72 만. 그림(88)은 예전 자리(위 8, 왼쪽 -6) 그대로 겹쳐 그립니다
@@ -1105,10 +1178,11 @@ const useStyles = makeStyles((colors) => ({
   sosIconWrap: { position: 'absolute', top: -(88 - 72), left: -(88 - 72) / 2 },
   sosBanner: { paddingHorizontal: layout.screenPadding },
   sosIcon: { width: 88, height: 88 },
-  clayButton: { width: 72, height: 72, marginRight: -6 },
-  // 로드뷰 고르기 중: 버튼 둘레에 파란 고리
-  clayButtonOn: { borderRadius: 36, borderWidth: 3, borderColor: colors.primary },
-  clayIcon: { width: 72, height: 72 },
+  // 12-15 대표 피그마: 내위치·거리뷰 버튼은 얼굴의 반 크기로 (지도를 더 넓게 쓰게). 예전 72
+  clayButton: { width: CLAY_SIZE, height: CLAY_SIZE },
+  // 거리뷰 고르기 중: 버튼 둘레에 파란 고리
+  clayButtonOn: { borderRadius: CLAY_SIZE / 2, borderWidth: 2, borderColor: colors.primary },
+  clayIcon: { width: CLAY_SIZE, height: CLAY_SIZE },
   pressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },
   permissionBanner: {

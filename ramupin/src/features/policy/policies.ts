@@ -51,6 +51,7 @@ export interface PlanPolicy {
   placeLimit: number;
   /** 그중 드나들 때 알림을 켤 수 있는 장소(=안심존) 수. 0 이면 알림을 못 씁니다 */
   geofenceAlertLimit: number;
+  /** 예약 메시지 개수 한도 (12-15 대표 피그마: 받는 사람 수가 아니라 아직 갈 메시지 수. 키 이름은 예전 그대로) */
   scheduledMessageRecipientLimit: number;
   sosRecipientLimit: number;
   /** 사진 공유 용량(MB), 0 = 불가 */

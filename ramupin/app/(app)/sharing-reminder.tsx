@@ -6,7 +6,7 @@ import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { friendsApi } from '@/api/endpoints/friends';
-import { AppText, Avatar, Button, Popup, QueryState } from '@/components/ui';
+import { AppText, Avatar, Button, Header, Popup, QueryState } from '@/components/ui';
 import { friendKeys } from '@/features/friends/queries';
 import { fetchSharingOverview, markSharingReminderShown, type SharingViewer } from '@/features/safety/sharingReminder';
 import { makeStyles, radius, useColors, withAlpha } from '@/theme';
@@ -52,6 +52,8 @@ export default function SharingReminderScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      {/* 12-15 대표 피그마 (13191:6186): 습관처럼 위쪽 뒤로가기를 찾는데 없었습니다. 뒤로가기는 [모두 괜찮아요]와 같이 닫습니다 */}
+      <Header title={t('settingsHome.watchers')} showBack onBack={close} />
       <View style={styles.body}>
         <AppText variant="title2">{t('sharingReminder.title', { count: visible.length })}</AppText>
         <AppText variant="body2" color={colors.textSecondary}>
@@ -109,12 +111,12 @@ export default function SharingReminderScreen() {
 }
 
 const useStyles = makeStyles((colors) => ({
-  container: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 20 },
-  body: { flex: 1, gap: 14, paddingTop: 32 },
+  container: { flex: 1, backgroundColor: colors.background },
+  body: { flex: 1, gap: 14, paddingTop: 8, paddingHorizontal: 20 },
   flex: { flex: 1 },
   list: { gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radius.md, backgroundColor: colors.surface },
   rowUnusual: { backgroundColor: withAlpha('#FFC700', 0.22) },
-  actions: { gap: 20, paddingBottom: 24 },
+  actions: { gap: 20, paddingBottom: 24, paddingHorizontal: 20 },
   link: { alignSelf: 'center', paddingVertical: 4 },
 }));

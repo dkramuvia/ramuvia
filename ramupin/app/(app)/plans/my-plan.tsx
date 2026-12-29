@@ -39,13 +39,14 @@ export default function MyPlanScreen() {
   const subLine = !sub || !subDate ? null : sub.trial ? t('myPlan.trialEndsOn', { date: subDate }) : sub.autoRenewing ? t('myPlan.renewsOn', { date: subDate }) : t('myPlan.endsOn', { date: subDate });
 
   const sosCount = (safety?.recipientFriendIds.length ?? 0) + (safety?.recipientGroupIds.length ?? 0);
-  const messageTargets = new Set(messages.map((m) => m.targetUserId)).size;
+  // 12-15 대표 피그마: 예약 메시지는 받는 사람 수가 아니라 아직 갈 메시지 개수로 셉니다 (서버 한도와 같은 기준)
+  const activeMessages = messages.filter((m) => m.repeat === 'daily' || !m.sent).length;
 
   const rows: { label: string; used: number; limit: number; unit: Unit }[] = [
     { label: t('myPlan.places'), used: places.length, limit: limit('placeLimit'), unit: 'count' },
     { label: t('myPlan.geofenceAlerts'), used: places.filter((p) => p.enabled).length, limit: limit('geofenceAlertLimit'), unit: 'count' },
     { label: t('myPlan.sosRecipients'), used: sosCount, limit: limit('sosRecipientLimit'), unit: 'people' },
-    { label: t('myPlan.scheduledRecipients'), used: messageTargets, limit: limit('scheduledMessageRecipientLimit'), unit: 'people' },
+    { label: t('myPlan.scheduledRecipients'), used: activeMessages, limit: limit('scheduledMessageRecipientLimit'), unit: 'count' },
     { label: t('myPlan.photoStorage'), used: storage?.usedMb ?? 0, limit: storage?.limitMb ?? limit('photoStorageMb'), unit: 'mb' },
   ];
 

@@ -6,6 +6,8 @@ import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import type { ReceivedSos, SentSos } from '@/api/endpoints/sos';
 import { AppText, Avatar, QueryState, Screen, UnderlineTabs } from '@/components/ui';
+import { useMapProvider } from '@/features/map/AppMapView';
+import { usePlan } from '@/features/policy/usePlan';
 import { useReceivedSos, useSentSos } from '@/features/sos/queries';
 import { useResolveSosConfirm } from '@/features/sos/ResolveSosConfirm';
 import { sosPhase } from '@/features/sos/sosTime';
@@ -134,6 +136,9 @@ function SosCard({
   const live = phase === 'live';
   const hasCoords = sos.latitude != null && sos.longitude != null;
   const place = sos.placeName && sos.placeAddress ? `${sos.placeName} (${sos.placeAddress})` : (sos.placeName ?? sos.placeAddress);
+  // 거리뷰는 네이버 지도(유료)일 때만 따로 버튼으로 (지도 탭 거리뷰 버튼과 같은 조건)
+  const { can } = usePlan();
+  const streetView = useMapProvider(hasCoords ? { latitude: sos.latitude!, longitude: sos.longitude! } : { latitude: 37.5, longitude: 127 }) === 'naver' && can('premiumMap');
 
   return (
     <View style={[styles.card, !live && styles.cardDim]}>
@@ -169,15 +174,40 @@ function SosCard({
         {hasCoords ? (
           <Pressable
             accessibilityRole="button"
-            // 누른 그 자리를 거리뷰로 (친구의 지금 위치가 아니라 SOS 를 보낸 곳)
+            // SOS 를 보낸 그 자리를 일반 지도로 (친구의 지금 위치가 아니라 SOS 를 보낸 곳).
+            // 12-15 대표 피그마: 예전에는 거리뷰가 열려, 지도를 바꿔도 거리뷰로 나왔습니다 (일반 지도에는 거리뷰가 없음)
             onPress={() =>
-              router.push({ pathname: '/street-view', params: { lat: sos.latitude!, lng: sos.longitude!, name: sos.placeName ?? sos.placeAddress ?? '' } })
+              router.push({
+                pathname: '/place-picker',
+                params: {
+                  mode: 'view',
+                  lat: String(sos.latitude),
+                  lng: String(sos.longitude),
+                  name: sos.placeName ?? '',
+                  ...(sos.placeAddress ? { address: sos.placeAddress } : {}),
+                },
+              })
             }
             style={styles.action}
           >
             <Ionicons name="location-outline" size={18} color={colors.primary} />
             <AppText variant="label2" color={colors.primary}>
               {t('sosReceived.showSpot')}
+            </AppText>
+          </Pressable>
+        ) : null}
+        {/* 12-11 대표: 거리뷰는 '거리뷰 보기' 로 따로 (네이버 지도일 때만) */}
+        {hasCoords && streetView ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              router.push({ pathname: '/street-view', params: { lat: sos.latitude!, lng: sos.longitude!, name: sos.placeName ?? sos.placeAddress ?? '' } })
+            }
+            style={styles.action}
+          >
+            <Ionicons name="man-outline" size={18} color={colors.primary} />
+            <AppText variant="label2" color={colors.primary}>
+              {t('sosReceived.showStreetView')}
             </AppText>
           </Pressable>
         ) : null}

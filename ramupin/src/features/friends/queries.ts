@@ -113,7 +113,14 @@ export function useSendFriendRequest() {
 }
 
 export function useNearbyUsers() {
-  return useQuery({ queryKey: friendKeys.nearby, queryFn: friendsApi.nearby });
+  return useQuery({
+    queryKey: friendKeys.nearby,
+    queryFn: friendsApi.nearby,
+    // 12-15 대표 피그마: '탐색 중' 화면인데 30초 안에 다시 열면 예전 목록을 그대로 보여 줬습니다 (방금 삭제한 친구가 빠진 목록 등).
+    // 열 때마다 새로 받고, 열어 둔 동안은 30초마다 다시 찾습니다
+    staleTime: 0,
+    refetchInterval: isLive('friends') ? 30_000 : false,
+  });
 }
 
 /** 주소록으로 나를 찾을 수 있게 할지 (기본 켜짐) */

@@ -148,7 +148,8 @@ export const COMPARE_ROWS: CompareRow[] = [
   row('gpsSpeed', (id) => GPS_SPEED[id]),
   row('places', (id) => unit('count', MOCK_POLICIES[id].placeLimit)),
   row('map', (id) => (MOCK_POLICIES[id].features.premiumMap ? 'Naver/Mapbox' : i18n.t('plans.compare.osMap'))),
-  row('scheduledRecipients', (id) => unit('people', MOCK_POLICIES[id].scheduledMessageRecipientLimit)),
+  // 12-15 대표 피그마: 예약 메시지는 개수 한도 (키 이름은 예전 그대로)
+  row('scheduledRecipients', (id) => unit('count', MOCK_POLICIES[id].scheduledMessageRecipientLimit)),
   row('sosRecipients', (id) => unit('people', MOCK_POLICIES[id].sosRecipientLimit)),
   row('government', (id) => unit('cases', GOVERNMENT_CONTACTS[id])),
   row('geofenceAlerts', (id) => (MOCK_POLICIES[id].geofenceAlertLimit ? unit('count', MOCK_POLICIES[id].geofenceAlertLimit) : false)),

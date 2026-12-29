@@ -43,6 +43,8 @@ export default function FriendSettingsScreen() {
     try {
       await friendsApi.remove(friend.id);
       await queryClient.invalidateQueries({ queryKey: friendKeys.list, exact: true });
+      // 지운 친구는 이제 '근처 친구' 후보입니다 (12-15 대표 피그마)
+      void queryClient.invalidateQueries({ queryKey: friendKeys.nearby, exact: true });
       showToast(t('friendSettings.removed', { name: friend.nickname }));
     } catch {
       showToast(t('common.requestFailed'));

@@ -40,6 +40,18 @@ export default function ScheduledMessagesScreen() {
 
   const targets = friends.filter((f) => messages.some((m) => m.targetUserId === f.id));
   const picked = friends.find((f) => f.id === pickedId);
+  /**
+   * 12-15 대표 피그마 (13191:6177): 일반 등급은 '두 명'이 아니라 '두 개'. 받는 사람 수로 세면 한 명에게 여러 개를 걸 수 있었습니다.
+   * 아직 갈 메시지(보낸 한 번짜리 빼고, 매일 반복은 셈) 수로 셉니다. 서버도 같은 기준으로 막습니다 (scheduled-message.service)
+   */
+  const messageLimit = limit('scheduledMessageRecipientLimit');
+  const activeCount = messages.filter((m) => m.repeat === 'daily' || !m.sent).length;
+  /** 하나 더 걸 수 있는지. 찼으면 안내하고 false */
+  const checkLimit = () => {
+    if (activeCount < messageLimit) return true;
+    showToast(t('scheduled.limit', { limit: messageLimit }));
+    return false;
+  };
 
   const startNew = (targetUserId: string) => {
     const at = new Date(Date.now() + 60 * 60_000);
@@ -49,12 +61,7 @@ export default function ScheduledMessagesScreen() {
 
   const onPickConfirm = () => {
     if (!pickedId) return;
-    const recipientLimit = limit('scheduledMessageRecipientLimit');
-    const isNewTarget = !targets.some((f) => f.id === pickedId);
-    if (isNewTarget && recipientLimit && targets.length >= recipientLimit) {
-      showToast(t('scheduled.limit', { limit: recipientLimit }));
-      return;
-    }
+    if (!checkLimit()) return;
     setPicking(false);
     setExpandedId(pickedId);
     startNew(pickedId);
@@ -87,7 +94,10 @@ export default function ScheduledMessagesScreen() {
 
   return (
     <Screen title={t('screens.scheduledMessages')} tab="map" contentStyle={styles.content}>
-      <Button label={t('scheduled.add')} onPress={() => setPicking(true)} style={styles.addButton} />
+      <Button label={t('scheduled.add')} onPress={() => checkLimit() && setPicking(true)} style={styles.addButton} />
+      <AppText variant="label1" color={colors.textTertiary} align="center">
+        {t('scheduled.usage', { used: activeCount, limit: messageLimit })}
+      </AppText>
 
       {targets.length === 0 ? (
         <AppText variant="label1" color={colors.textMuted} align="center">
@@ -115,7 +125,7 @@ export default function ScheduledMessagesScreen() {
                   <AppText variant="body1Bold" style={styles.flex}>
                     {t('scheduled.content')}
                   </AppText>
-                  <Pressable accessibilityRole="button" onPress={() => startNew(friend.id)} hitSlop={8}>
+                  <Pressable accessibilityRole="button" onPress={() => checkLimit() && startNew(friend.id)} hitSlop={8}>
                     <Ionicons name="add-circle" size={24} color={colors.primary} />
                   </Pressable>
                 </View>

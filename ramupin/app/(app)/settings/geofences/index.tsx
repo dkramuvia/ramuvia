@@ -118,7 +118,7 @@ export default function GeofencesScreen() {
       geofences.map((g) => ({
         id: g.id,
         coordinate: g.center,
-        children: <PlacePin label={g.name} disabled={!g.enabled} />,
+        children: <PlacePin label={g.name} disabled={!g.enabled} safe={g.enabled} />,
         anchor: PLACE_PIN_ANCHOR,
         trackKey: `${g.name}|${g.enabled}`,
         onPress: () => router.push({ pathname: '/settings/geofences/edit', params: { id: g.id } }),
@@ -201,8 +201,11 @@ export default function GeofencesScreen() {
           {geofences.map((g) => (
             <View key={g.id} style={styles.item} onLayout={(e) => itemY.current.set(g.id, e.nativeEvent.layout.y)}>
               <View style={styles.itemTitle}>
-                <Pressable onPress={() => focusZone(g)} style={styles.flex}>
-                  <AppText variant="body2Bold" color={g.enabled ? colors.text : colors.textMuted}>
+                <Pressable onPress={() => focusZone(g)} style={[styles.flex, styles.nameRow]}>
+                  {/* 12-15 대표 피그마: 이름 앞 아이콘으로 안심존(드나들 때 알림 켬)과 그냥 등록한 장소(즐겨찾기)를 구분합니다.
+                      다른 기기에서도 같은 목록(서버의 enabled)으로 그리므로 똑같이 보입니다 */}
+                  <ZoneKindIcon safe={g.enabled} />
+                  <AppText variant="body2Bold" color={g.enabled ? colors.text : colors.textMuted} style={styles.flex} numberOfLines={1}>
                     {g.name}
                     {g.enabled ? '' : ` · ${t('geofence.disabled')}`}
                   </AppText>
@@ -272,7 +275,13 @@ export default function GeofencesScreen() {
         onCancel={() => setDeleting(null)}
         onDismiss={() => setDeleting(null)}
         confirmLabel={t('geofence.delete')}
-        onConfirm={() => deleting && remove.mutate(deleting.id, { onSuccess: () => setDeleting(null) })}
+        onConfirm={() => {
+          // 12-15 대표 피그마 '안전지역 삭제가 안됨': 예전에는 서버 응답이 올 때까지 창이 그대로 있고, 실패하면 아무 안내 없이
+          // 창만 남아 삭제가 안 되는 것처럼 보였습니다. 누르면 바로 닫고 목록에서 빼며, 실패하면 알려 주고 되돌립니다 (useRemoveGeofence)
+          if (!deleting) return;
+          setDeleting(null);
+          remove.mutate(deleting.id);
+        }}
       />
     </View>
   );
@@ -304,6 +313,12 @@ function ZoneAddress({ zone }: { zone: Geofence }) {
       {text}
     </AppText>
   );
+}
+
+/** 장소 이름 앞 아이콘: 안심존(알림 켬)은 방패, 즐겨찾기(알림 끔)는 별 */
+function ZoneKindIcon({ safe }: { safe: boolean }) {
+  const colors = useColors();
+  return <Ionicons name={safe ? 'shield-checkmark' : 'star-outline'} size={18} color={safe ? colors.primary : colors.textMuted} />;
 }
 
 function MenuAction({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
@@ -358,6 +373,7 @@ const useStyles = makeStyles((colors) => ({
   list: { paddingHorizontal: layout.screenPadding, paddingVertical: 16, gap: 20 },
   item: { gap: 8 },
   itemTitle: { flexDirection: 'row', alignItems: 'center' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   addressBox: { borderRadius: radius.xs, backgroundColor: colors.surfaceStrong, paddingHorizontal: 12, paddingVertical: 8 },
   // 대표 11-26: 아래쪽 장소의 메뉴가 목록 영역에 잘려 '알림 끄기'만 보이고 수정·삭제가 가려졌습니다
   // (목록 위에 띄우던 메뉴) → 그 장소 아래에 펼칩니다

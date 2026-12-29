@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText, BottomNav } from '@/components/ui';
 import { useMyLocation } from '@/features/location/useMyLocation';
-import { AppMapView, type AppMapViewHandle, type MapMarkerItem } from '@/features/map/AppMapView';
+import { AppMapView, type AppMapViewHandle, type MapMarkerItem, type MapPolylineItem } from '@/features/map/AppMapView';
 import { useJourneyStats } from '@/features/settings/queries';
 import { formatDistance, usePreferencesStore } from '@/stores/preferencesStore';
 import { layout, makeStyles, useColors, useMapIsDark, useMapOverlay } from '@/theme';
@@ -19,6 +19,8 @@ const FALLBACK = { latitude: 37.4979, longitude: 127.0276 };
  * 최근 7일·30일 동안 머문 곳 지도 (대표 리포트 3차: 히스토리 > 나의 장소 기록의 최근 7일·30일을 누르면
  * 지도에 움직인 곳 표시). 많이 간 곳일수록 점이 크고 진합니다.
  * 며칠치 경로선을 모두 그리면 무겁고 겹쳐 알아보기 어려워, 머문 곳만 점으로 찍습니다.
+ * 12-15 대표 피그마 (13191:6159): 점만 있어 어떻게 움직였는지 몰랐습니다 → 머문 곳을 다녀간 순서대로 선으로 잇습니다
+ * (실제 길이 아니라 머문 곳끼리 곧게 이은 선. 서버 stats.path)
  */
 export default function VisitedPlacesScreen() {
   const styles = useStyles();
@@ -33,6 +35,10 @@ export default function VisitedPlacesScreen() {
   const unit = usePreferencesStore((s) => s.distanceUnit);
   const mapRef = useRef<AppMapViewHandle>(null);
   const spots = useMemo(() => stats?.spots ?? [], [stats]);
+  const polylines = useMemo<MapPolylineItem[]>(
+    () => (stats?.path && stats.path.length > 1 ? [{ id: 'visit-path', coordinates: stats.path, color: colors.routeMove, width: 3 }] : []),
+    [stats, colors.routeMove],
+  );
 
   useEffect(() => {
     if (spots.length === 1) mapRef.current?.moveTo(spots[0], 0.01);
@@ -54,7 +60,7 @@ export default function VisitedPlacesScreen() {
 
   return (
     <View style={styles.container}>
-      <AppMapView ref={mapRef} initialCenter={spots[0] ?? location ?? FALLBACK} initialDelta={0.05} markers={markers} padding={{ top: 120, right: 30, bottom: 220, left: 30 }} />
+      <AppMapView ref={mapRef} initialCenter={spots[0] ?? location ?? FALLBACK} initialDelta={0.05} markers={markers} polylines={polylines} padding={{ top: 120, right: 30, bottom: 220, left: 30 }} />
 
       <StatusBar style={mapIsDark ? 'light' : 'dark'} />
 

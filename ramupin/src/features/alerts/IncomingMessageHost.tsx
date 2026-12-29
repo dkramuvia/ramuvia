@@ -71,6 +71,19 @@ function MessagePopup({ message, remaining }: { message?: IncomingMessage; remai
               <AppText variant="title3" style={styles.flex}>
                 {t(geofence ? 'incoming.geofenceArrived' : 'incoming.arrived')}
               </AppText>
+              {/*
+                12-15 대표 피그마: 아래 [닫기] 는 한 건씩 읽음이라, 쌓인 알림을 전부 넘겨야 창이 닫혔습니다.
+                위 X 는 창을 바로 닫습니다 (뒤로 가기와 같음 — 지금 것만 읽음, 남은 것은 편지 아이콘으로)
+              */}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('incoming.close')}
+                hitSlop={12}
+                onPress={closePopup}
+                style={({ pressed }) => pressed && styles.pressed}
+              >
+                <Ionicons name="close" size={24} color={colors.textSecondary} />
+              </Pressable>
             </View>
 
             {message.senderName ? <Row label={t(geofence ? 'incoming.friend' : 'incoming.sender')} value={message.senderName} /> : null}

@@ -50,7 +50,11 @@ export default function GalleryScreen() {
   const selectedGroup = groups.find((g) => g.id === groupId);
   /** 격자에서 누른 사진. 그 그룹방의 넘겨보기를 이 사진부터 엽니다 */
   const [focusPostId, setFocusPostId] = useState<string | null>(null);
-  const showGrid = !groupId;
+  /**
+   * 12-15 대표 피그마 (13205:17872): 그룹방을 골라도 처음에는 그 방 사진을 격자로 봅니다.
+   * 사진을 눌렀을 때만 크게 넘겨 봅니다. 전체(최근 등록 사진) 격자는 사진마다 그룹방 이름을 보여 줍니다
+   */
+  const showGrid = !focusPostId;
 
   useEffect(() => {
     if (startedAtGrid) return;
@@ -58,16 +62,21 @@ export default function GalleryScreen() {
     if (usePreferencesStore.getState().galleryGroupId) setPreferences({ galleryGroupId: undefined });
   }, [setPreferences]);
 
-  // 그룹방을 보다가 뒤로가기 → 격자로 (시트가 펼쳐져 있으면 시트가 먼저 접힙니다)
+  // 뒤로가기: 크게 보기 → 그 그룹방 격자 → 최근 등록 사진 격자 (시트가 펼쳐져 있으면 시트가 먼저 접힙니다)
   useFocusEffect(
     useCallback(() => {
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        if (!usePreferencesStore.getState().galleryGroupId || sheetIndex.current !== 0) return false;
+        if (sheetIndex.current !== 0) return false;
+        if (focusPostId) {
+          setFocusPostId(null);
+          return true;
+        }
+        if (!usePreferencesStore.getState().galleryGroupId) return false;
         setPreferences({ galleryGroupId: undefined });
         return true;
       });
       return () => sub.remove();
-    }, [setPreferences]),
+    }, [setPreferences, focusPostId]),
   );
 
   // 나간 그룹방(또는 지워진 방)을 고른 채로 남아 있으면 전체로 돌립니다 (대표 리포트 14)
@@ -104,20 +113,21 @@ export default function GalleryScreen() {
           <Button label={t('gallery.emptyAction')} variant="dark" size="sm" onPress={openUpload} />
         </View>
       ) : showGrid ? (
-        // 12-11 대표 에러리포트: 처음에는 내가 속한 그룹방들의 최신 사진을 격자로. 누르면 그 그룹방으로
+        // 12-11 대표 에러리포트: 처음에는 내가 속한 그룹방들의 최신 사진을 격자로. 누르면 그 그룹방에서 그 사진부터
         <SafeAreaView edges={['top']} style={styles.gridScreen}>
           <PostGrid
             posts={posts}
             scope="all"
             showAuthor
+            showGroupName={!groupId}
             hideGridTab
             header={
-              <AppText variant="title2" style={styles.gridTitle}>
-                {t('gallery.gridTitle')}
+              <AppText variant="title2" style={styles.gridTitle} numberOfLines={1}>
+                {selectedGroup ? selectedGroup.name : t('gallery.gridTitle')}
               </AppText>
             }
             onPressPost={(post) => {
-              setPreferences({ galleryGroupId: post.groupId });
+              if (!groupId) setPreferences({ galleryGroupId: post.groupId });
               setFocusPostId(post.id);
             }}
           />

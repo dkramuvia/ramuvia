@@ -23,6 +23,8 @@ const MAP_TYPES: Record<Preferences['mapType'], 'Basic' | 'Satellite' | 'Terrain
 /** 3D 로 볼 때 기울기 (도) */
 const TILT = 45;
 const zoomOf = (delta: number) => Math.min(21, Math.max(4, Math.log2(360 / delta) - 1));
+/** 여러 곳을 한 화면에 맞출 때(fitTo) 위아래·양옆에 더하는 여유 (범위의 비율) */
+const FIT_MARGIN = 0.2;
 /** 마커 내용을 재는 판의 너비 (dp). 이름표·배지가 이보다 넓을 일은 없습니다 */
 const MEASURE_WIDTH = 400;
 
@@ -74,11 +76,14 @@ export const NaverMapImpl = forwardRef<MapImplHandle, MapImplProps>(function Nav
       if (coordinates.length === 0) return;
       const lats = coordinates.map((c) => c.latitude);
       const lngs = coordinates.map((c) => c.longitude);
+      // 구글·Mapbox 처럼 가장자리에 여유를 둡니다. 꼭 맞추면 끝에 있는 친구 핀이 화면 밖·버튼 뒤로 잘렸습니다 (12-15 대표 피그마 '모든 친구 보기')
+      const latSpan = Math.max(0.002, Math.max(...lats) - Math.min(...lats));
+      const lngSpan = Math.max(0.002, Math.max(...lngs) - Math.min(...lngs));
       mapRef.current?.animateRegionTo({
-        latitude: Math.min(...lats),
-        longitude: Math.min(...lngs),
-        latitudeDelta: Math.max(0.002, Math.max(...lats) - Math.min(...lats)),
-        longitudeDelta: Math.max(0.002, Math.max(...lngs) - Math.min(...lngs)),
+        latitude: Math.min(...lats) - latSpan * FIT_MARGIN,
+        longitude: Math.min(...lngs) - lngSpan * FIT_MARGIN,
+        latitudeDelta: latSpan * (1 + 2 * FIT_MARGIN),
+        longitudeDelta: lngSpan * (1 + 2 * FIT_MARGIN),
         duration: 400,
       });
     },
@@ -112,8 +117,10 @@ export const NaverMapImpl = forwardRef<MapImplHandle, MapImplProps>(function Nav
         // 탭 위치는 픽셀로 옵니다 (좌표 변환 coordinateToScreen 은 dp). dp 로 맞춥니다
         onTapMap={(e) => press.resolveAt({ x: e.x / PixelRatio.get(), y: e.y / PixelRatio.get() })}
         onCameraIdle={
-          onVisibleDelta || onVisibleArea
+          onVisibleDelta || onVisibleArea || onCenterChange
             ? (e) => {
+                // 가운데 좌표는 멈췄을 때 한 번만 알립니다 (아래 onCameraChanged 설명)
+                if (onCenterChange && !isNullIsland(e)) onCenterChange({ latitude: e.latitude, longitude: e.longitude });
                 onVisibleDelta?.(e.region.latitudeDelta);
                 // region 의 위도·경도는 남서쪽 모서리입니다
                 onVisibleArea?.({
@@ -125,11 +132,16 @@ export const NaverMapImpl = forwardRef<MapImplHandle, MapImplProps>(function Nav
               }
             : undefined
         }
+        /*
+          12-15 대표 피그마: 네이버 지도에서 안심존 자리를 고르면 '주소 확인 중' 이 한참 가다 좌표로 나왔습니다 (구글은 잘 됨).
+          네이버 카메라 변경은 끄는 동안 매 장면마다 와서, 가운데 좌표를 여기서 알리면 주소 찾기가 수십 번 새로 시작되고
+          (서버·기기 주소 찾기가 밀려 결국 좌표로 끝남) 앞의 것은 모두 버려졌습니다. 구글처럼 멈췄을 때(onCameraIdle)만 알립니다.
+          여기서는 손으로 움직였는지만 봅니다
+        */
         onCameraChanged={
-          onCenterChange || onUserGesture
+          onUserGesture
             ? (e) => {
-                if (e.reason === 'Gesture') onUserGesture?.();
-                if (!isNullIsland(e)) onCenterChange?.({ latitude: e.latitude, longitude: e.longitude });
+                if (e.reason === 'Gesture') onUserGesture();
               }
             : undefined
         }

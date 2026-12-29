@@ -1,7 +1,10 @@
 import { useIsFocused } from 'expo-router';
-import { forwardRef, lazy, Suspense, useEffect, useState, type Ref } from 'react';
+import { forwardRef, lazy, Suspense, useEffect, useRef, useState, type Ref } from 'react';
 
 import { StyleSheet, View } from 'react-native';
+
+import { distanceM } from '@/features/location/geo';
+import type { LatLng } from '@/types/models';
 
 import { GoogleMapImpl } from './GoogleMapImpl';
 import { NaverMapImpl } from './NaverMapImpl';
@@ -20,6 +23,9 @@ type AppMapViewProps = Omit<MapImplProps, 'initialDelta' | 'mapType' | 'nightMod
 };
 
 const DEFAULT_DELTA = 0.012; // 약 1.3km 범위
+
+/** 가운데 좌표가 이보다(m) 덜 움직였으면 같은 자리로 봅니다 (아래 onCenterChange) */
+const SAME_CENTER_M = 1;
 
 /** 앱이 Mapbox 로 켜질 때 지도 화면이 보인 뒤 이만큼 쉬었다 붙입니다 (아래 mapboxSettled) */
 const MAPBOX_SETTLE_MS = 400;
@@ -109,12 +115,27 @@ export const AppMapView = forwardRef<AppMapViewHandle, AppMapViewProps>(function
    * 늘 됐습니다 — 켤 때도 같은 길로 가게 합니다 (2026-10-08).
    */
   const [mapboxSettled, setMapboxSettled] = useState(false);
+  // 마지막으로 화면에 알린 가운데 좌표 (아래 onCenterChange)
+  const lastCenter = useRef<LatLng | null>(null);
   useEffect(() => {
     if (!focused || mapboxSettled) return;
     const timer = setTimeout(() => setMapboxSettled(true), MAPBOX_SETTLE_MS);
     return () => clearTimeout(timer);
   }, [focused, mapboxSettled]);
   if (shown === 'mapbox' && !mapboxSettled) return <View style={props.style ?? StyleSheet.absoluteFill} />;
+
+  /**
+   * 가운데 좌표는 실제로 옮겨졌을 때만 넘깁니다 (12-15 대표 피그마: 네이버·Mapbox 에서 안심존 주소가 안 바뀌거나 좌표로 나옴).
+   * 네이버·Mapbox 는 지도가 멈춘 뒤에도 타일을 다 그리면 같은 자리를 또 알려 주는데, 그때마다 주소 찾기가 새로 시작됐습니다
+   */
+  const onCenterChange = props.onCenterChange
+    ? (center: LatLng) => {
+        const last = lastCenter.current;
+        if (last && distanceM(last, center) < SAME_CENTER_M) return;
+        lastCenter.current = center;
+        props.onCenterChange?.(center);
+      }
+    : undefined;
 
   const Impl = shown === 'naver' ? NaverMapImpl : shown === 'mapbox' ? MapboxImpl : GoogleMapImpl;
   const map = (
@@ -123,6 +144,7 @@ export const AppMapView = forwardRef<AppMapViewHandle, AppMapViewProps>(function
       key={shown === 'naver' ? `naver-${shownTilted}` : shown}
       ref={ref}
       {...props}
+      onCenterChange={onCenterChange}
       // 바꾸는 중에는 마커·원·선을 잠깐 걷어 냅니다
       markers={swapping ? undefined : props.markers}
       circles={swapping ? undefined : props.circles}

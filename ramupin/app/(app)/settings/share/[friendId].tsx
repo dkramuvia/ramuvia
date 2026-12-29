@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -61,6 +62,24 @@ export default function FriendShareScreen() {
               <AppText variant="listTitle">{friend?.nickname}</AppText>
               {friend?.isOnline ? <View style={styles.onlineDot} /> : null}
             </View>
+            {/*
+              12-15 대표 피그마: 이름 아래에 친구 ID 도 보여 줍니다. 다른 친구에게 'ID 로 추가' 를 알려 줄 때
+              이 친구의 ID 를 볼 곳이 없었습니다. 누르면 복사됩니다
+            */}
+            {friend?.publicId ? (
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={async () => {
+                  await Clipboard.setStringAsync(friend.publicId!);
+                  showToast(t('friendAdd.copied'));
+                }}
+              >
+                <AppText variant="caption" color={colors.textTertiary}>
+                  ID:{friend.publicId}
+                </AppText>
+              </Pressable>
+            ) : null}
           </View>
 
           <View style={styles.section}>

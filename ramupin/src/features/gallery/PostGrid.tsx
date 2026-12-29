@@ -14,6 +14,8 @@ interface PostGridProps {
   header?: ReactNode;
   /** 썸네일 왼쪽 아래에 올린 사람 표시 (그룹 모아보기) */
   showAuthor?: boolean;
+  /** 썸네일 아래쪽에 그룹방 이름 (12-15 대표 피그마: 전체 사진 보기에서 사진마다 그룹방 이름) */
+  showGroupName?: boolean;
   /** 게시물을 눌렀을 때 전체화면으로 넘길 범위 */
   scope: string;
   emptyText?: string;
@@ -27,7 +29,7 @@ const COLUMNS = 3;
 const GAP = 2;
 
 /** 피그마: 그룹 게시물 모아보기 (283:20215) / 사용자 게시물 (119:42163) — 3열, 세로형 썸네일 */
-export function PostGrid({ posts, header, showAuthor, scope, emptyText, hideGridTab, onPressPost }: PostGridProps) {
+export function PostGrid({ posts, header, showAuthor, showGroupName, scope, emptyText, hideGridTab, onPressPost }: PostGridProps) {
   const styles = useStyles();
   const colors = useColors();
   const { width } = useWindowDimensions();
@@ -67,8 +69,15 @@ export function PostGrid({ posts, header, showAuthor, scope, emptyText, hideGrid
         >
           {/* 동영상 주소는 <Image> 로 그릴 수 없어 검은 칸이었습니다 (대표 리포트 11) */}
           {item.media[0]?.type === 'video' ? <VideoPlaceholder /> : <Image source={{ uri: item.media[0]?.uri }} style={StyleSheet.absoluteFill} />}
+          {showGroupName && item.groupName ? (
+            <View style={styles.groupName}>
+              <AppText variant="microBold" color={colors.white} numberOfLines={1}>
+                {item.groupName}
+              </AppText>
+            </View>
+          ) : null}
           {showAuthor ? (
-            <View style={styles.author}>
+            <View style={[styles.author, showGroupName && item.groupName ? styles.authorAboveName : null]}>
               <Avatar name={item.author.nickname} imageUrl={item.author.avatarUrl} size={22} />
             </View>
           ) : null}
@@ -89,6 +98,8 @@ const useStyles = makeStyles((colors) => ({
   tabRow: { paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: colors.surfaceStrong, marginBottom: 4 },
   gridTab: { width: 52, height: 44, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: colors.surfaceStrong },
   author: { position: 'absolute', left: 10, bottom: 10 },
+  authorAboveName: { bottom: 30 },
+  groupName: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: 'rgba(0,0,0,0.45)' },
   video: { position: 'absolute', right: 8, top: 8 },
   empty: { paddingVertical: 48 },
 }));

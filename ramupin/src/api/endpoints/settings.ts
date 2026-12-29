@@ -296,6 +296,8 @@ export interface JourneyStats {
   topPlaces: { name: string; count: number }[];
   /** 그동안 머문 곳 (약 100m 로 묶음, 많이 간 순). 예전 서버는 보내지 않습니다 */
   spots?: { latitude: number; longitude: number; count: number }[];
+  /** 머문 곳을 다녀간 순서대로 (오래된 것부터). 지도에서 선으로 잇습니다 (12-15 대표 피그마). 예전 서버는 보내지 않습니다 */
+  path?: { latitude: number; longitude: number }[];
 }
 
 export const historyApi = {

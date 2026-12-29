@@ -29,6 +29,12 @@ export async function openHistoryItem(event: HistoryEvent): Promise<void> {
     return;
   }
 
+  // 12-15 대표 피그마 (13191:6156): 친구 요청을 누르면 친구 추가 화면으로 (받은·보낸 요청이 그 안에 있음)
+  if (event.type === 'friendRequest') {
+    router.push('/friends/add');
+    return;
+  }
+
   // 받을 때 띄웠던 팝업이 기기에 남아 있으면 그 값 그대로 (그때의 위치·배터리)
   if (isPopup(payload) && payload.kind === event.type) {
     useAlertStore.getState().showPopup(payload, false);

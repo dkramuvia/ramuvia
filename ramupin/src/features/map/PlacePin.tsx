@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { View } from 'react-native';
 
 import { AppText } from '@/components/ui';
@@ -13,12 +14,15 @@ export const PLACE_PIN_ANCHOR = { x: 0.5, y: 1 } as const;
  * 안심존 핀 (피그마 v3.3 '핀 모양을 바꿔주세요' → 안심존 설정 화면 13037:11541).
  * 흰 바탕 둥근 알약 안에 굵은 이름. 아래 작은 꼬리 끝이 위치입니다.
  * 예전 모양: 검은 이름표 + 갈색 위치 핀
+ *
+ * safe: 드나들 때 알림을 켠 안심존이면 이름 앞에 방패 아이콘 (12-15 대표 피그마: 안심존과 그냥 등록한 장소가 구분이 안 됨)
  */
-export function PlacePin({ label, disabled }: { label?: string; disabled?: boolean }) {
+export function PlacePin({ label, disabled, safe }: { label?: string; disabled?: boolean; safe?: boolean }) {
   const styles = useStyles();
   return (
     <View style={[styles.wrap, disabled && styles.disabled]} collapsable={false}>
-      <View style={styles.pill}>
+      <View style={[styles.pill, safe && styles.pillSafe]}>
+        {safe ? <Ionicons name="shield-checkmark" size={14} color={SAFE} /> : null}
         <AppText style={styles.text} numberOfLines={1} allowFontScaling={false}>
           {label || ' '}
         </AppText>
@@ -32,6 +36,8 @@ export function PlacePin({ label, disabled }: { label?: string; disabled?: boole
 /** 피그마 값 (이름 핀·배지와 같은 색) */
 const LINE = '#E5E5E5';
 const INK = '#2E3438';
+/** 안심존 방패 색 (앱 기본 파랑) */
+const SAFE = '#0095FF';
 
 const useStyles = makeStyles((colors) => ({
   wrap: { alignItems: 'center', height: PLACE_PIN_HEIGHT },
@@ -48,6 +54,7 @@ const useStyles = makeStyles((colors) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  pillSafe: { flexDirection: 'row', gap: 4, paddingLeft: 9 },
   text: { fontFamily: fontFamily.bold, fontSize: 15, lineHeight: 20, color: INK, includeFontPadding: false },
   // 꼬리: 회색 삼각형 위에 흰 삼각형을 1dp 올려 테두리처럼
   tailBorder: {

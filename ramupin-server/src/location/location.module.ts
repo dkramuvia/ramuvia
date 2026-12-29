@@ -148,6 +148,7 @@ class LocationController {
     // DB 를 기다리지 않으므로 순간적으로 몰려도 앱 응답이 느려지지 않습니다
     await this.location.updateCurrent(user.id, points);
     await this.location.recordContact(user.id, points, events);
+    await this.location.noteDevice(user.sessionId, events).catch((error: unknown) => this.logger.warn(`기기 접속 기록 실패: ${String(error)}`));
     await this.queue.enqueue(user.id, points);
     // 처리가 끝난 뒤에 seq 를 받은 것으로 적습니다. 중간에 실패하면 앱이 다시 보내 받을 수 있게
     await this.location.markSeq(user.sessionId, [...sent, ...sentEvents]);

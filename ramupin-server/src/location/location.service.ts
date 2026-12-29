@@ -111,6 +111,8 @@ export interface UserStatusSnapshot {
   batteryZeroSince: Date | null;
   lastLatitude: number;
   lastLongitude: number;
+  /** 엔진이 '머무는 중' 으로 체류를 열어 둔 채 끊김 (12-29: A38 이 대표 옆에 앉아 있는데 '위치 신호 확인 안 됨' 으로 울림) */
+  engineStationary?: boolean;
 }
 
 export interface CurrentLocation {
@@ -321,6 +323,24 @@ export class LocationService {
       .execute();
   }
 
+  /**
+   * 이 세션의 기기에 '마지막 접속'·앱 버전을 적습니다 (10분에 한 번).
+   * 전에는 로그인할 때만 적어서, 앱을 업데이트해도 버전이 로그인 당시 값으로 남았습니다
+   * (12-29: 대표 폰이 1.0.2·12-02 로 보여 어느 폰에 어떤 버전이 깔렸는지 알 수 없었음)
+   */
+  async noteDevice(sessionId: string, events: LocationEventInput[]): Promise<void> {
+    if (!sessionId) return;
+    const appVersion = [...events].reverse().find((e) => e.appVersion)?.appVersion ?? null;
+    const first = await this.redis.set(`loc:devseen:${sessionId}`, '1', 'EX', 600, 'NX');
+    // 버전이 실린 생존 신호는 10분 안이라도 적습니다 (업데이트 직후 바로 보이게)
+    if (!first && !appVersion) return;
+    await this.mainDb
+      .updateTable('member.devices')
+      .set({ last_seen_at: new Date(), ...(appVersion ? { app_version: appVersion.slice(0, 40) } : {}) })
+      .where('id', '=', (eb) => eb.selectFrom('member.sessions').select('device_id').where('id', '=', sessionId))
+      .execute();
+  }
+
   /** 여러 사람의 마지막 연락 (친구 목록의 '갱신 지연'·'연락 확인 필요', 설계서 11장) */
   async getContacts(userIds: string[]): Promise<Map<string, LastContact>> {
     const result = new Map<string, LastContact>();
@@ -525,6 +545,13 @@ export class LocationService {
       .execute();
   }
 
+  /** 엔진이 '머무는 중' 으로 체류를 열어 둔 사람들 */
+  async stayingUsers(userIds: string[]): Promise<Set<string>> {
+    if (userIds.length === 0) return new Set();
+    const rows = await this.db.selectFrom('location.stays').select('user_id').where('ended_at', 'is', null).where('user_id', 'in', userIds).execute();
+    return new Set(rows.map((r) => r.user_id));
+  }
+
   /** 여러 사용자의 현재 위치 (Redis) */
   async getCurrent(userIds: string[]): Promise<Map<string, CurrentLocation>> {
     const result = new Map<string, CurrentLocation>();
@@ -656,7 +683,12 @@ export class LocationService {
         ]),
       )
       .execute();
-    return rows.map(toSnapshot);
+    const snapshots = rows.map(toSnapshot);
+    if (snapshots.length > 0) {
+      const staying = await this.stayingUsers(snapshots.map((s) => s.userId));
+      for (const s of snapshots) s.engineStationary = staying.has(s.userId);
+    }
+    return snapshots;
   }
 
   /**

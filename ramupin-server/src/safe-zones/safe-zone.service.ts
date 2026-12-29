@@ -68,6 +68,9 @@ export interface ZoneCrossing {
   notified: string[];
 }
 
+/** 드나든 지 이보다 오래 지나 확정되면 알림을 보내지 않습니다 */
+export const LATE_ALERT_MS = 30 * 60_000;
+
 @Injectable()
 export class SafeZoneService {
   private readonly logger = new Logger(SafeZoneService.name);
@@ -427,7 +430,34 @@ export class SafeZoneService {
     return friendIds;
   }
 
+  /**
+   * 경계를 넘고 3분이 지났는데 아직 확정을 기다리는 사람들 (12-29).
+   * 3분 확정은 '다음 위치' 가 와야 했는데, 도착해서 멈춘 폰은 위치를 보내지 않아 다음 날 아침에야 확정됐습니다
+   * (대표가 23:12 에 1004 의 직장에 도착 → 07:38 확정). 워커가 1분마다 이 사람들을 마지막 위치로 다시 봅니다
+   */
+  async pendingUsers(olderThan: Date): Promise<string[]> {
+    const own = await this.db
+      .selectFrom('member.safe_zones')
+      .select('user_id as id')
+      .where('enabled', '=', true)
+      .where('pending_kind', 'is not', null)
+      .where('pending_since', '<=', olderThan)
+      .execute();
+    const watched = await this.db
+      .selectFrom('member.safe_zone_recipients')
+      .select('friend_id as id')
+      .where('pending_kind', 'is not', null)
+      .where('pending_since', '<=', olderThan)
+      .execute();
+    return [...new Set([...own, ...watched].map((r) => r.id))];
+  }
+
   private async send(to: string[], userId: string, nickname: string, zoneId: string, zoneName: string, kind: 'enter' | 'leave', at: Date) {
+    // 한참 지나 확정된 드나듦은 지금 일처럼 울리지 않습니다 (기록·알림함에는 남음). 아침 7시에 '도착' 이 울리면 헷갈립니다
+    if (Date.now() - at.getTime() > LATE_ALERT_MS) {
+      this.logger.warn(`늦게 확정된 안심장소 ${kind} — 알림 생략 user=${userId} zone=${zoneId} ${Math.round((Date.now() - at.getTime()) / 60_000)}분 전`);
+      return;
+    }
     this.gateway.emitGeofence(to, { userId, nickname, zoneId, zoneName, kind, occurredAt: at.toISOString() });
     await this.push
       .sendToUsers(to, {

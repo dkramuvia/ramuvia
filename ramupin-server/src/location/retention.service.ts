@@ -68,12 +68,50 @@ export class RetentionService implements OnModuleInit, OnApplicationShutdown {
       // 파기를 끈 개발 환경(LOCATION_KEEP_MONTHS=0)에서는 등급별 삭제도 하지 않습니다. 실서버는 등급 정책 값으로만 정합니다
       const deleted = env.LOCATION_KEEP_MONTHS > 0 ? await this.deleteByPlan() : 0;
       if (env.LOCATION_KEEP_MONTHS > 0) await this.deleteOldStaysTrips();
+      await this.qualityReport().catch((error: unknown) => this.logger.error(`위치 품질 점검 실패: ${String(error)}`));
       return { dropped, deleted };
     } catch (error) {
       // 하루에 한 번이라 다음 차례까지 시간이 있습니다. 죽지 않고 로그만 남깁니다
       this.logger.error(`위치 보관 배치 실패: ${String(error)}`);
       return { dropped: 0, deleted: 0 };
     }
+  }
+
+  /**
+   * 하루 한 번 위치 품질 점검 (12-29). 대표가 먼저 발견하기 전에 서버 로그로 찾습니다.
+   *   1. 짧은 가짜 이동: 좌표 3개 이하·3분 미만인 이동 (실내에서 위치가 튀어 '잠깐 이동 후 머묾' 으로 잡힌 것)
+   *   2. 조용한 체류: 머무는 중인데 2시간 넘게 생존 신호도 없음 (폰이 깊이 잠듦 — A38 12-28)
+   * 결과는 사람별 숫자만 남깁니다 (좌표 없음). `docker compose logs api | grep 위치 품질` 로 봅니다
+   */
+  async qualityReport(now = Date.now()): Promise<{ shortTrips: number; silentStays: number }> {
+    const since = new Date(now - 86_400_000);
+    const short = await this.db
+      .selectFrom('location.trips')
+      .select(['user_id', (eb) => eb.fn.countAll<string>().as('n')])
+      .where('started_at', '>=', since)
+      .where('ended_at', 'is not', null)
+      .where('point_count', '<=', 3)
+      .where(sql<boolean>`ended_at - started_at < interval '3 minutes'`)
+      .groupBy('user_id')
+      .execute();
+    const silent = await this.db
+      .selectFrom('location.stays as s')
+      .innerJoin('location.user_status as u', 'u.user_id', 's.user_id')
+      .select(['s.user_id', 'u.last_contact_at'])
+      .where('s.ended_at', 'is', null)
+      .where('u.engine_heartbeat_sec', 'is not', null)
+      .where('u.last_contact_at', '<', new Date(now - 2 * 3_600_000))
+      .execute();
+    let shortTrips = 0;
+    for (const r of short) {
+      shortTrips += Number(r.n);
+      this.logger.warn(`위치 품질: 짧은 이동(좌표 3개 이하·3분 미만) ${r.n}건/24시간 user=${r.user_id}`);
+    }
+    for (const r of silent) {
+      this.logger.warn(`위치 품질: 머무는 중 생존 신호 끊김 ${Math.round((now - r.last_contact_at.getTime()) / 60_000)}분 user=${r.user_id}`);
+    }
+    this.logger.log(`위치 품질 점검: 짧은 이동 ${shortTrips}건(${short.length}명), 조용한 체류 ${silent.length}명`);
+    return { shortTrips, silentStays: silent.length };
   }
 
   /**

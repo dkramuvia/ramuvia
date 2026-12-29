@@ -149,6 +149,14 @@ describe('detect - 신호 두절 트랙 (I·J)', () => {
     ]);
   });
 
+  it('엔진이 머무는 중인 채 끊겼으면 1시간이 안 됐어도 같은 자리 갈래로 (12-29 A38: 대표 옆에 앉아 있는데 신호 확인 안 됨)', () => {
+    const snap = { ...base, lastMeasuredAt: minutesAgo(80), lastBattery: 75, fixedSince: minutesAgo(100) };
+    expect(detect(snap, NOW)).toEqual([{ track: 'no_signal', stage: '1h' }]);
+    expect(detect({ ...snap, engineStationary: true }, NOW)).toEqual([{ track: 'no_signal_still', stage: '1h' }]);
+    // 이동 중에 끊긴 폰은 그대로 '신호 확인 안 됨'
+    expect(detect({ ...snap, engineStationary: false }, NOW)).toEqual([{ track: 'no_signal', stage: '1h' }]);
+  });
+
   it('29분은 아직 두절로 보지 않는다', () => {
     expect(detect({ ...base, lastMeasuredAt: minutesAgo(29) }, NOW)).toEqual([]);
   });

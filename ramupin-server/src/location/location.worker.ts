@@ -2,6 +2,7 @@ import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } fro
 
 import { DangerZoneService } from '../safe-zones/danger-zone.service.js';
 import { SafeZoneService } from '../safe-zones/safe-zone.service.js';
+import { DWELL_MS, MAX_ACCURACY_M } from '../safe-zones/zone-crossing.js';
 import { SpeedingService } from './speeding.service.js';
 import { LocationQueue } from './location.queue.js';
 import { LocationService } from './location.service.js';
@@ -20,12 +21,15 @@ const IDLE_MS = 200;
 const RETRY_MS = 3000;
 /** 밀린 정도를 확인해 로그를 남기는 간격 */
 const BACKLOG_CHECK_MS = 60_000;
+/** 멈춘 폰의 안심장소 확정을 다시 보는 간격 */
+const ZONE_SETTLE_MS = 60_000;
 
 @Injectable()
 export class LocationWorker implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(LocationWorker.name);
   private stopped = false;
   private backlogTimer: NodeJS.Timeout | null = null;
+  private zoneTimer: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly queue: LocationQueue,
@@ -38,12 +42,14 @@ export class LocationWorker implements OnModuleInit, OnApplicationShutdown {
   onModuleInit() {
     void this.loop();
     this.backlogTimer = setInterval(() => void this.queue.warnIfBehind().catch(() => undefined), BACKLOG_CHECK_MS);
+    this.zoneTimer = setInterval(() => void this.settleIdleZones().catch((error: unknown) => this.logger.error(`안심장소 확정 점검 실패: ${String(error)}`)), ZONE_SETTLE_MS);
     this.logger.log('위치 저장 워커 시작');
   }
 
   onApplicationShutdown() {
     this.stopped = true;
     if (this.backlogTimer) clearInterval(this.backlogTimer);
+    if (this.zoneTimer) clearInterval(this.zoneTimer);
   }
 
   private async loop() {
@@ -78,6 +84,27 @@ export class LocationWorker implements OnModuleInit, OnApplicationShutdown {
       }
     }
     this.logger.log('위치 저장 워커 종료');
+  }
+
+  /**
+   * 경계를 넘은 뒤 멈춰서 위치가 더 오지 않는 사람의 안심장소 드나듦을 확정합니다 (12-29).
+   * 머무는 중(체류 열림)인 폰만 봅니다. 이동 중인 폰은 다음 묶음이 곧 오므로 그걸로 판정합니다
+   * (지나가기만 한 것을 '도착' 으로 울리지 않게)
+   */
+  async settleIdleZones(now = new Date()) {
+    const userIds = await this.zones.pendingUsers(new Date(now.getTime() - DWELL_MS));
+    if (userIds.length === 0) return;
+    const staying = await this.location.stayingUsers(userIds);
+    const current = await this.location.getCurrent([...staying]);
+    for (const userId of staying) {
+      const at = current.get(userId);
+      // 오차가 큰 마지막 위치로는 판정하지 않습니다 (기다리던 것을 지워 버리지 않게)
+      if (!at || (at.accuracy != null && at.accuracy > MAX_ACCURACY_M)) continue;
+      const crossings = await this.zones.check(userId, { latitude: at.latitude, longitude: at.longitude, accuracy: at.accuracy, measuredAt: now });
+      const notified = [...new Set(crossings.flatMap((c) => c.notified))];
+      if (crossings.length > 0) this.logger.log(`멈춘 폰 안심장소 확정 user=${userId} ${crossings.map((c) => c.crossing).join(',')}`);
+      await this.location.logProvided(userId, notified, 'geofence').catch((error: unknown) => this.logger.error(`안심존 알림 기록 실패: ${String(error)}`));
+    }
   }
 
   /**

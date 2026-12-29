@@ -157,6 +157,8 @@ export interface StatusSnapshot {
   lastContactAt?: Date;
   /** 새 위치 엔진의 생존 신호 주기(초). 두절 첫 단계를 '갱신 지연'(주기 × 2)보다 이르게 울리지 않습니다 */
   engineHeartbeatSec?: number | null;
+  /** 새 엔진이 '머무는 중'(체류 열림) 인 채로 끊겼는지. 그러면 오래 머문 것과 같이 '같은 자리' 로 알립니다 */
+  engineStationary?: boolean;
   /**
    * 확인 푸시로 응답을 확인하는 사람인지 (새 엔진 + 푸시 받을 기기 있음, 12-15 대표 결정).
    * true 면 신호 두절은 마지막 통신이 아니라 **응답없음이 된 때부터** 셉니다
@@ -208,7 +210,8 @@ export function detect(status: StatusSnapshot, now: Date, prefs: AlertPrefs = DE
     if (battery != null && battery >= ANOMALY_RULES.noSignalMinBatteryPercent) {
       // 끊기기 전 마지막 점까지 한자리에 있던 시간. 둘 다 끊긴 뒤로는 안 바뀌므로 단계가 올라가도 갈래가 그대로입니다
       const stayedMinutes = (lastSignal.getTime() - status.fixedSince.getTime()) / 60_000;
-      const track = stayedMinutes >= ANOMALY_RULES.noSignalStayedMinutes ? 'no_signal_still' : 'no_signal';
+      // 엔진이 머무는 중으로 끊긴 폰도 같은 자리로 봅니다. 도착하고 1시간이 안 됐어도 폰이 잠든 것일 뿐입니다 (12-29 A38)
+      const track = stayedMinutes >= ANOMALY_RULES.noSignalStayedMinutes || status.engineStationary ? 'no_signal_still' : 'no_signal';
       return [{ track, stage: noSignalStage }];
     }
     // 배터리가 낮은 채로 끊겼으면 배터리 트랙으로 넘깁니다.

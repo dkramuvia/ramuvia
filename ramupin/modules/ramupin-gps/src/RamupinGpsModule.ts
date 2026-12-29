@@ -47,6 +47,8 @@ declare class RamupinGpsModule extends NativeModule<{ onEngineStatus: (status: E
   engineStartLive(durationSec: number, intervalSec: number, reason: string): boolean;
   engineStopLive(reason: string): boolean;
   engineFlush(): boolean;
+  /** 머무는 중이면 내 위치를 한 번 다시 잼 (앱 열 때). 1.0.12 부터 */
+  engineRecheck?(): boolean;
   engineStatus(): EngineStatus;
   engineLog(): string[];
   engineClearLog(): void;

@@ -66,6 +66,12 @@ class EngineCore(private val host: EngineHost) {
   private var checkStartedAt = 0L
   private var checkPrevDist: Double? = null
   private var checkRetries = 0
+  /** 이번 이동 확인에서 거리 조건(A·C)만 맞은 좌표가 연달아 몇 개인지. 거리만으로는 2개가 맞아야 출발 */
+  private var checkFarCount = 0
+  /** 머무는 중 재확인으로 한 번 측정을 부탁한 시각. 0 = 없음 (좌표를 받으면 0) */
+  private var recheckAt = 0L
+  /** 마지막으로 재확인을 부탁한 시각 (앱을 여닫을 때마다 재지 않게) */
+  private var recheckAskedAt = 0L
   private var retryWaiting = false
   private val falseChecks = ArrayList<Long>()
   private var suppressUntil = 0L
@@ -205,6 +211,8 @@ class EngineCore(private val host: EngineHost) {
         anchor = fix
         host.setGeofence(fix, p.stationaryGeofenceRadiusM)
         log("정지 지점 잡음 (오차 ${fix.accuracy.toInt()}m)")
+      } else if (good && recheckAt > 0 && now - recheckAt < RECHECK_WAIT_MS) {
+        onRecheckFix(fix)
       }
       EngineState.OFF -> Unit
     }
@@ -299,6 +307,7 @@ class EngineCore(private val host: EngineHost) {
     trigger = t
     checkStartedAt = host.now()
     checkPrevDist = null
+    checkFarCount = 0
     checkRetries = 0
     retryWaiting = false
     bump("motionChecks")
@@ -332,10 +341,49 @@ class EngineCore(private val host: EngineHost) {
     if (d >= 30 && prevD != null && prevD >= 30 && d > prevD) reasons.add("B")
     checkPrevDist = if (d >= 30) d else null
     // C. 지오펜스 이탈로 시작했고 좌표도 반경 밖
-    if ((trigger == Trigger.GEOFENCE || trigger == Trigger.WIFI) && d > p.stationaryGeofenceRadiusM) reasons.add("C")
+    if ((trigger == Trigger.GEOFENCE || trigger == Trigger.WIFI || trigger == Trigger.RECHECK) && d > p.stationaryGeofenceRadiusM) reasons.add("C")
     // D. 차량(최근 활동 인식) + 속도 3m/s 이상
     if (activityHint == Motion.VEHICLE && host.now() - activityAt < 5 * 60_000 && (fix.speed ?: 0.0) >= 3.0) reasons.add("D")
-    if (reasons.isNotEmpty()) toMoving(fix, "조건 ${reasons.joinToString("")}, ${d.toInt()}m")
+    if (reasons.isEmpty()) {
+      checkFarCount = 0
+      return
+    }
+    // 12-29: 도착 4분 뒤 실내에서 튄 좌표 하나로 '출발' → 엉뚱한 곳에 도착. 거리 조건만 맞았으면 다음 좌표도 멀어야 출발합니다.
+    // 차량 속도(D)·연속 멀어짐(B)은 이미 근거가 둘이라 바로 출발. 처음 켬(START)은 원래대로
+    checkFarCount++
+    val distanceOnly = "B" !in reasons && "D" !in reasons
+    if (distanceOnly && trigger != Trigger.START && checkFarCount < 2) {
+      log("이동 확인 — 멀리 찍힌 좌표 1개 (${d.toInt()}m, 오차 ${fix.accuracy.toInt()}m), 다음 좌표로 확인")
+      return
+    }
+    toMoving(fix, "조건 ${reasons.joinToString("")}, ${d.toInt()}m")
+  }
+
+  /**
+   * 머무는 중 재확인 (12-29). 15분마다(생존 신호)·앱을 열 때 한 번 잽니다.
+   * 정지 지점에서 멀리 찍히면 이동 확인으로 넘어가 GPS 로 다시 봅니다 (거기서도 좌표 2개가 멀어야 출발).
+   * 엉뚱한 곳에 굳어 있었으면 이걸로 실제 자리로 옮겨집니다. 가까우면 아무것도 하지 않습니다
+   */
+  fun recheck(why: String) {
+    if (state != EngineState.STATIONARY || anchor == null || onHomeWifi) return
+    // 앱을 여닫을 때마다 재지 않게, 기다리는 중이면 건너뜁니다
+    if (recheckAskedAt > 0 && host.now() - recheckAskedAt < RECHECK_WAIT_MS) return
+    recheckAt = host.now()
+    recheckAskedAt = recheckAt
+    host.requestSingleFix()
+    log("머무는 중 재확인 ($why)")
+  }
+
+  private fun onRecheckFix(fix: Fix) {
+    recheckAt = 0
+    val a = anchor ?: return
+    val d = Geo.distanceM(a, fix)
+    bump("rechecks")
+    if (d > max(p.stationaryGeofenceRadiusM, a.accuracy + fix.accuracy)) {
+      bump("recheckMoves")
+      log("재확인 — 정지 지점에서 ${d.toInt()}m (오차 ${fix.accuracy.toInt()}m), 이동 확인")
+      startMotionCheck(Trigger.RECHECK)
+    }
   }
 
   /** 3.4 비이동 → 정지로 복귀. 지오펜스는 그대로, 서버 전송 없음 */
@@ -720,6 +768,8 @@ class EngineCore(private val host: EngineHost) {
     flushBatchIfDue()
     host.enqueueEvent("HEARTBEAT", true)
     if (state == EngineState.STATIONARY && anchor == null) host.requestSingleFix()
+    // 머무는 중이면 한 번 재서 정지 지점이 맞는지 봅니다 (12-29 대표 폰: 틀린 자리에 5시간 43분)
+    else if (state == EngineState.STATIONARY && !liveActive) recheck("생존 신호")
     // 이동 확인·정지 확인이 타이머를 놓쳐 멈춰 있으면 정리합니다 (안드로이드가 프로세스를 재운 경우)
     val now = host.now()
     if (state == EngineState.MOTION_CHECK && !retryWaiting && now - checkStartedAt > (p.motionCheckTimeoutSec + 120) * 1000) onMotionTimeout()
@@ -873,6 +923,8 @@ class EngineCore(private val host: EngineHost) {
     const val VEHICLE_RECENT_MS = 10 * 60_000L
     /** 정지 확인 중 이만큼 좌표가 없으면 도착 판정을 미룸 (터널) */
     const val STOP_NO_FIX_MS = 60_000L
+    /** 재확인으로 부탁한 측정을 이 시간 안에 온 좌표로만 받습니다 */
+    const val RECHECK_WAIT_MS = 2 * 60_000L
     /** 좌표 없이 미루는 최대 시간 */
     const val STOP_NO_FIX_MAX_MS = 10 * 60_000L
   }

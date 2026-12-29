@@ -31,6 +31,11 @@ enum class Trigger(val strong: Boolean) {
   BICYCLE(true),
   WALK(false),
   START(false),
+  /**
+   * 머무는 중 재확인 (12-29). 생존 신호(15분)·앱 열기 때 한 번 잰 위치가 정지 지점에서 멀면 이동 확인을 합니다.
+   * 실내에서 튄 좌표로 엉뚱한 곳에 '머무는 중' 이 되면, 움직이지 않는 한 지오펜스가 울리지 않아 5시간 굳었습니다
+   */
+  RECHECK(false),
 }
 
 /** 유효 좌표 하나. time = 측정 시각(epoch ms) */

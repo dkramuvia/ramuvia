@@ -223,8 +223,17 @@ function stayedMinutes(stayedSince?: string | null, until?: string | null): numb
   return Math.max(0, Math.floor((end - since) / 60_000));
 }
 
-/** 100분 → "1시간 40분" (디자인 문구 그대로) */
+/**
+ * 100분 → "1시간 40분" (디자인 문구 그대로).
+ * 하루가 넘으면 일로: 1500분 → "1일 1시간", 3일부터는 "34일" (12-29 대표 화면 '같은 자리에서 824시간 34분')
+ */
 export function formatDuration(minutes: number): string {
+  if (minutes >= 24 * 60) {
+    const days = Math.floor(minutes / (24 * 60));
+    const hours = Math.floor((minutes % (24 * 60)) / 60);
+    if (days >= 3 || hours === 0) return i18n.t('map.durationDays', { days });
+    return i18n.t('map.durationDaysHours', { days, hours });
+  }
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   if (h === 0) return i18n.t('map.durationMinutes', { minutes: m });

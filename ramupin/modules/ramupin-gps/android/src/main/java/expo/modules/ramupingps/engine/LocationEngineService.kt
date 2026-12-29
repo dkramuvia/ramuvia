@@ -244,6 +244,7 @@ class LocationEngineService : Service(), EngineHost {
         flushNow()
       }
       ACTION_WIFI -> checkWifi()
+      ACTION_RECHECK -> core.recheck(intent.getStringExtra(EXTRA_REASON) ?: "앱 열림")
     }
   }
 
@@ -638,6 +639,7 @@ class LocationEngineService : Service(), EngineHost {
     const val ACTION_FLUSH = "ramupin.engine.FLUSH"
     /** 집 Wi-Fi 를 등록·삭제함 → 다시 확인 */
     const val ACTION_WIFI = "ramupin.engine.WIFI"
+    const val ACTION_RECHECK = "ramupin.engine.RECHECK"
 
     const val EXTRA_SEND_OFF = "sendOff"
     const val EXTRA_TYPES = "types"

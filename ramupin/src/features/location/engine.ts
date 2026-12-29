@@ -118,6 +118,19 @@ export function engineIsCollecting(): boolean {
 }
 
 /**
+ * 앱을 열 때 내 위치가 맞는지 한 번 다시 잽니다 (12-29: 실내에서 튄 자리에 5시간 굳은 대표 폰).
+ * 엔진이 머무는 중일 때만 동작하고, 2분 안에 다시 부르면 건너뜁니다
+ */
+export function engineRecheck() {
+  if (!engine?.engineRecheck) return;
+  try {
+    engine.engineRecheck();
+  } catch (error) {
+    console.warn('[engine] 재확인 실패', String(error));
+  }
+}
+
+/**
  * 친구가 내 지도를 보기 시작함(소켓 watch-mode·LIVE 푸시) → LIVE (설계서 10장).
  * 시간·간격은 엔진 원격 설정값을 씁니다 (0 = 기본)
  */

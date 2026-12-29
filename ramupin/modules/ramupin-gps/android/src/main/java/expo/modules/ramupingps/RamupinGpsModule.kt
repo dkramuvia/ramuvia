@@ -198,6 +198,12 @@ class RamupinGpsModule : Module() {
       true
     }
 
+    /** 앱을 열 때: 머무는 중이면 내 위치를 한 번 다시 잽니다 (12-29) */
+    Function("engineRecheck") {
+      LocationEngineService.deliver(context, Intent(LocationEngineService.ACTION_RECHECK).putExtra(LocationEngineService.EXTRA_REASON, "앱 열림"))
+      true
+    }
+
     Function("engineFlush") {
       LocationEngineService.deliver(context, Intent(LocationEngineService.ACTION_FLUSH))
       true

@@ -19,8 +19,14 @@ export function allRouteCoordinates(journey: JourneyDay): LatLng[] {
   return journey.route.flatMap((s) => s.coordinates);
 }
 
-/** 205 → "3시간 25분", 45 → "45분" */
+/** 205 → "3시간 25분", 45 → "45분". 하루가 넘으면 "1일 1시간"·"34일" (지도 마커와 같게) */
 export function formatDuration(minutes: number): string {
+  if (minutes >= 24 * 60) {
+    const days = Math.floor(minutes / (24 * 60));
+    const hours = Math.floor((minutes % (24 * 60)) / 60);
+    if (days >= 3 || hours === 0) return i18n.t('map.durationDays', { days });
+    return i18n.t('map.durationDaysHours', { days, hours });
+  }
   const h = Math.floor(minutes / 60);
   const m = Math.round(minutes % 60);
   if (h === 0) return i18n.t('map.durationMinutes', { minutes: m });
